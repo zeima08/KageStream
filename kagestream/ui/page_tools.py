@@ -41,7 +41,7 @@ class ToolsPages:
         self.youtube_session.add_listener(self._on_session_browser_changed)
         # Aligner le combo sur l'état courant (au cas où la session a déjà
         # été forcée avant la construction de l'UI).
-        self._apply_combo(self.youtube_session.cookies_browser)
+        self._apply_combo()
 
     def _build_dependencies_page(self):
         outer, content = page_container(
@@ -131,14 +131,23 @@ class ToolsPages:
         browser = combo.get_active_id()
         self.youtube_session.set_browser(None if browser == "none" else browser)
 
-    def _on_session_browser_changed(self, browser):
+    def _on_session_browser_changed(self, _browser):
         """Écouteur de session : peut arriver hors thread GTK → idle_add."""
-        GLib.idle_add(self._apply_combo, browser)
+        GLib.idle_add(self._apply_combo)
 
-    def _apply_combo(self, browser):
+    def _apply_combo(self):
+        """Applique l'état *actuel* de la session au combo.
+
+        On relit ``cookies_browser`` ici (et non la valeur capturée au moment
+        de l'idle_add) : si deux idle_add se réordonnent (chrome puis
+        firefox), le combo affiche quand même l'état courant. Le drapeau
+        ``_applying_session_to_combo`` empêche ``changed`` de renvoyer une
+        valeur périmée via ``set_browser``.
+        """
         combo = self._browser_combo
         if combo is None:
             return False
+        browser = self.youtube_session.cookies_browser
         self._applying_session_to_combo = True
         try:
             combo.set_active_id(browser or "none")
