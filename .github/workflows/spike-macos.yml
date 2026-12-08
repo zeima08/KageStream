@@ -1,0 +1,195 @@
+name: Spike macOS (jetable)
+
+# Spike d'exploration, pas destiné à être livré tel quel : on regarde ce que
+# GTK 3 (Homebrew) fait sur un runner macOS, puis si PyInstaller sait geler
+# KageStream. Aucune étape n'est bloquante : les échecs sont de l'information.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/spike-macos.yml"
+      - "scripts/spike_macos_gtk.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: Spike GTK + PyInstaller (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 40
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Machine et outils
+        continue-on-error: true
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version || true
+          brew --version
+
+      - name: 1 - Installer GTK 3, PyGObject, icônes, coreutils
+        run: |
+          brew install gtk+3 pygobject3 gobject-introspection adwaita-icon-theme coreutils
+          brew list --versions gtk+3 pygobject3 gobject-introspection adwaita-icon-theme
+          echo "python3 = $(command -v python3) ($(python3 --version))"
+
+      - name: 2 - GTK sur le runner (init_check, display, fenêtre)
+        continue-on-error: true
+        run: |
+          gtimeout 90 python3 scripts/spike_macos_gtk.py || echo "SPIKE exit_code = $?"
+
+      - name: 3 - Auto-test de l'app depuis les sources
+        continue-on-error: true
+        run: |
+          rm -f /tmp/r.txt
+          set +e
+          gtimeout 120 python3 kagestream.py --self-test --self-test-report /tmp/r.txt
+          echo "SPIKE selftest_exit_code = $?"
+          echo "---- rapport ----"
+          cat /tmp/r.txt || echo "(aucun rapport écrit)"
+
+      - name: 4 - Lancement normal + capture d'écran
+        continue-on-error: true
+        run: |
+          python3 kagestream.py > /tmp/app.log 2>&1 &
+          APP_PID=$!
+          sleep 10
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "SPIKE app_vivante_apres_10s = oui (pid $APP_PID)"
+          else
+            echo "SPIKE app_vivante_apres_10s = NON"
+          fi
+          screencapture -x /tmp/shot.png && echo "SPIKE screencapture = ok" || echo "SPIKE screencapture = ECHEC"
+          ls -l /tmp/shot.png || true
+          kill "$APP_PID" 2>/dev/null || true
+          echo "---- journal de l'app ----"
+          tail -n 40 /tmp/app.log || true
+
+      - name: Publier la capture d'écran
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-spike-screenshot
+          path: /tmp/shot.png
+          if-no-files-found: warn
+
+      - name: 5 - Versions minimales de macOS (minos) des bibliothèques
+        continue-on-error: true
+        run: |
+          PREFIX="$(brew --prefix)"
+          SITE="$(python3 -c 'import gi, os; print(os.path.dirname(os.path.dirname(gi.__file__)))')"
+          PYLIB="$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          report_minos() {
+            f="$1"
+            if [ -e "$f" ]; then
+              echo "== $f"
+              vtool -show-build "$f" 2>/dev/null | grep -E "platform|minos|sdk" | tr -s ' ' | paste -sd' ' -
+              lipo -archs "$f" 2>/dev/null | sed 's/^/archs: /'
+            else
+              echo "== (absent) $f"
+            fi
+          }
+          report_minos "$PREFIX/lib/libgtk-3.0.dylib"
+          report_minos "$PREFIX/lib/libgdk-3.0.dylib"
+          report_minos "$PREFIX/lib/libglib-2.0.0.dylib"
+          report_minos "$PREFIX/lib/libgirepository-1.0.1.dylib"
+          report_minos "$(python3 -c 'import sys; print(sys.executable)')"
+          for f in "$SITE"/gi/_gi*.so; do report_minos "$f"; done
+          for f in "$PYLIB"/libpython3*.dylib; do report_minos "$f"; done
+          for f in "$PREFIX"/lib/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader*png*.so; do report_minos "$f"; done
+
+      - name: 6a - PyInstaller, venv et dépendances
+        continue-on-error: true
+        run: |
+          python3 -m venv --system-site-packages .venv-spike
+          .venv-spike/bin/pip install --quiet -r requirements-build.txt
+          .venv-spike/bin/pip install --quiet -r requirements.txt
+          .venv-spike/bin/python -m PyInstaller --version
+          .venv-spike/bin/python -c "import gi; print('gi OK', gi.__file__)"
+
+      - name: 6b - Build avec le kagestream.spec existant (conçu pour Windows)
+        continue-on-error: true
+        run: |
+          rm -rf build dist
+          .venv-spike/bin/python -m PyInstaller --clean --noconfirm \
+            --distpath dist-spec --workpath build-spec kagestream.spec
+          echo "---- dist-spec ----"
+          find dist-spec -maxdepth 4 | head -60
+
+      - name: 6c - Build onedir fenêtré minimal (produit un .app)
+        continue-on-error: true
+        run: |
+          .venv-spike/bin/python -m PyInstaller --clean --noconfirm \
+            --windowed --onedir --name KageStream \
+            --add-data "assets:assets" \
+            --distpath dist-app --workpath build-app kagestream.py
+          echo "---- dist-app (profondeur 4) ----"
+          find dist-app -maxdepth 4 | head -80
+          echo "---- emplacements de kagestream.png ----"
+          find dist-app -name "kagestream.png" || true
+          echo "---- loaders.cache / typelib Gtk ----"
+          find dist-app -name "loaders.cache" -o -name "Gtk-3.0.typelib" | head
+          du -sh dist-app/KageStream.app || true
+
+      - name: 6d - Auto-test de l'app gelée (.app onedir)
+        continue-on-error: true
+        run: |
+          rm -f /tmp/rf.txt
+          set +e
+          gtimeout 180 dist-app/KageStream.app/Contents/MacOS/KageStream \
+            --self-test --self-test-report /tmp/rf.txt
+          echo "SPIKE frozen_selftest_exit_code = $?"
+          echo "---- rapport ----"
+          cat /tmp/rf.txt || echo "(aucun rapport écrit)"
+
+      - name: 6e - Auto-test de l'exécutable du .spec existant (s'il existe)
+        continue-on-error: true
+        run: |
+          ls -l dist-spec || true
+          EXE="dist-spec/KageStream"
+          test -x "$EXE" || { echo "SPIKE spec_exe = absent"; exit 0; }
+          rm -f /tmp/rs.txt
+          set +e
+          gtimeout 180 "$EXE" --self-test --self-test-report /tmp/rs.txt
+          echo "SPIKE spec_selftest_exit_code = $?"
+          cat /tmp/rs.txt || echo "(aucun rapport écrit)"
+
+      - name: 6f - Lancement normal de l'app gelée (10 s)
+        continue-on-error: true
+        run: |
+          dist-app/KageStream.app/Contents/MacOS/KageStream > /tmp/frozen.log 2>&1 &
+          PID=$!
+          sleep 10
+          if kill -0 "$PID" 2>/dev/null; then echo "SPIKE frozen_vivante_apres_10s = oui"; else echo "SPIKE frozen_vivante_apres_10s = NON"; fi
+          screencapture -x /tmp/shot-frozen.png && echo "SPIKE screencapture_gele = ok" || true
+          kill "$PID" 2>/dev/null || true
+          tail -n 40 /tmp/frozen.log || true
+
+      - name: Publier la capture de l'app gelée
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-spike-screenshot-frozen
+          path: /tmp/shot-frozen.png
+          if-no-files-found: warn
+
+      - name: Archiver le .app (zip)
+        if: always()
+        continue-on-error: true
+        run: |
+          test -d dist-app/KageStream.app && ditto -c -k --keepParent dist-app/KageStream.app KageStream-app-spike.zip || echo "pas de .app"
+          ls -lh KageStream-app-spike.zip || true
+
+      - name: Publier le .app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-spike-app
+          path: KageStream-app-spike.zip
+          if-no-files-found: warn
+          retention-days: 7
