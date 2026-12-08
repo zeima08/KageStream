@@ -240,7 +240,16 @@ class CaptureLogicMixin:
             progress = active.progress or "préparation…"
             n_active = len(manager.active_jobs())
             prefix = f"{n_active}× " if n_active > 1 else ""
-            self.stats.set_text(f"{prefix}{h:02d}:{m:02d}:{s:02d} · {progress}")
+            size_mb = 0.0
+            path = active.final_file
+            if path and os.path.isfile(path):
+                try:
+                    size_mb = os.path.getsize(path) / 1024 / 1024
+                except OSError:
+                    size_mb = 0.0
+            self.stats.set_text(
+                f"{prefix}{h:02d}:{m:02d}:{s:02d} · {progress} · {size_mb:.1f} Mo"
+            )
             if active.health:
                 detail = active.last_health_report or ""
                 text = f"Santé : {active.health}"
