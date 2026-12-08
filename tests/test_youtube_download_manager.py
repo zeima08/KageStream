@@ -7,18 +7,36 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
-import gi
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk
-
-HAS_DISPLAY = Gdk.Display.get_default() is not None
+from gi.repository import GLib
 
 from kagestream.media.ytdlp_command import YtdlpTools
 from kagestream.youtube.files import find_recent_media_file, find_recent_partial_file
 from kagestream.youtube.job import YoutubeDownloadState
 from kagestream.youtube.manager import YoutubeDownloadManager
 from kagestream.youtube_session import YouTubeSession
+
+
+def _drain_glib(timeout_s=0.5):
+    """Exécute les idle_add en attente (alertes) sans Gtk.main()."""
+    ctx = GLib.MainContext.default()
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if not ctx.pending():
+            break
+        ctx.iteration(False)
+
+CONFIG = {
+    "source_mode": "youtube_video",
+    "resolution": "best",
+    "container": "mkv",
+    "subtitles": "none",
+    "auto_subs": False,
+    "embed_subs": False,
+    "embed_metadata": False,
+    "embed_thumbnail": False,
+    "write_infojson": False,
+    "filename": "",
+}
 
 
 class FindRecentFilesTests(unittest.TestCase):
@@ -37,9 +55,29 @@ class FindRecentFilesTests(unittest.TestCase):
     def test_missing_folder(self):
         self.assertEqual(find_recent_media_file("/no/such/dir", time.time()), "")
 
+    def test_exclude_and_substring(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a = os.path.join(folder, "ks-aaaaaaaaaa.mkv")
+            b = os.path.join(folder, "ks-bbbbbbbbbb.mkv")
+            for path in (a, b):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("x")
+            started = time.time()
+            self.assertEqual(
+                find_recent_media_file(folder, started, exclude_paths=[a]),
+                b,
+            )
+            self.assertEqual(
+                find_recent_media_file(
+                    folder, started, name_substring="bbbbbbbbbb"
+                ),
+                b,
+            )
 
-@unittest.skipUnless(HAS_DISPLAY, "aucun serveur d'affichage disponible")
+
 class YoutubeDownloadManagerTests(unittest.TestCase):
+    """Pas de fenêtre GTK : seulement GLib.idle_add via le manager."""
+
     def setUp(self):
         self.logs = []
         self.alerts = []
@@ -54,6 +92,14 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
 
     def tearDown(self):
         self.manager.shutdown()
+
+    def _wait_done(self, job, timeout=3.0):
+        deadline = time.time() + timeout
+        while job.state in (
+            YoutubeDownloadState.EN_ATTENTE,
+            YoutubeDownloadState.TELECHARGEMENT,
+        ) and time.time() < deadline:
+            time.sleep(0.02)
 
     def _fake_popen_success(self, cmd, **kwargs):
         proc = MagicMock()
@@ -73,29 +119,15 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
         job = self.manager.start_download(
             "https://www.youtube.com/watch?v=test",
             "/tmp",
-            {
-                "source_mode": "youtube_video",
-                "resolution": "best",
-                "container": "mkv",
-                "subtitles": "none",
-                "auto_subs": False,
-                "embed_subs": False,
-                "embed_metadata": True,
-                "embed_thumbnail": True,
-                "write_infojson": False,
-                "filename": "",
-            },
+            dict(CONFIG),
             source_label="YouTube",
         )
-        deadline = time.time() + 3
-        while job.state in (
-            YoutubeDownloadState.EN_ATTENTE,
-            YoutubeDownloadState.TELECHARGEMENT,
-        ) and time.time() < deadline:
-            time.sleep(0.05)
+        self._wait_done(job)
         self.assertEqual(job.state, YoutubeDownloadState.TERMINE)
         self.assertEqual(job.final_file, "/tmp/done.mkv")
         self.assertTrue(any("50.0%" in line for line in self.logs))
+        self.assertTrue(job.output_token)
+        self.assertTrue(job.config["filename"].startswith("ks-"))
 
     @patch("kagestream.youtube.manager.subprocess.Popen")
     def test_parallel_jobs(self, popen):
@@ -106,40 +138,27 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
             state["n"] += 1
             proc = MagicMock()
             proc.stdout = iter([])
+
             def wait():
                 barrier.wait(timeout=2)
                 return 0
+
             proc.wait.side_effect = wait
             proc.returncode = 0
             proc.poll.return_value = 0
             return proc
 
         popen.side_effect = slow_popen
-        config = {
-            "source_mode": "youtube_video",
-            "resolution": "best",
-            "container": "mkv",
-            "subtitles": "none",
-            "auto_subs": False,
-            "embed_subs": False,
-            "embed_metadata": False,
-            "embed_thumbnail": False,
-            "write_infojson": False,
-            "filename": "",
-        }
         with patch("kagestream.youtube.manager.os.path.isfile", return_value=False):
-            j1 = self.manager.start_download("https://youtu.be/a", "/tmp", config)
-            j2 = self.manager.start_download("https://youtu.be/b", "/tmp", config)
+            j1 = self.manager.start_download("https://youtu.be/a", "/tmp", dict(CONFIG))
+            j2 = self.manager.start_download("https://youtu.be/b", "/tmp", dict(CONFIG))
             deadline = time.time() + 2
             while state["n"] < 2 and time.time() < deadline:
                 time.sleep(0.02)
             self.assertEqual(state["n"], 2)
-            self.assertTrue(self.manager.has_active())
             self.assertEqual(len(self.manager.active_jobs()), 2)
-            # Laisser les wait se débloquer
-            deadline = time.time() + 3
-            while self.manager.has_active() and time.time() < deadline:
-                time.sleep(0.05)
+            self._wait_done(j1)
+            self._wait_done(j2)
         self.assertIn(j1.state, (
             YoutubeDownloadState.TERMINE,
             YoutubeDownloadState.ERREUR,
@@ -149,27 +168,122 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
             YoutubeDownloadState.ERREUR,
         ))
 
-    def test_cancel_marks_requested(self):
-        job = self.manager.start_download(
-            "https://youtu.be/c",
-            "/tmp",
-            {
-                "source_mode": "youtube_video",
-                "resolution": "best",
-                "container": "mkv",
-                "subtitles": "none",
-                "auto_subs": False,
-                "embed_subs": False,
-                "embed_metadata": False,
-                "embed_thumbnail": False,
-                "write_infojson": False,
-                "filename": "",
-            },
-        )
-        # Annuler avant/pendant : le flag doit être posé.
-        with patch.object(self.manager, "_stop_worker"):
+    @patch("kagestream.youtube.manager.subprocess.Popen")
+    def test_cancel_before_popen_never_starts_process(self, popen):
+        """Régression : cancel() pendant process is None ne doit pas Popen."""
+        pre = threading.Event()
+        go = threading.Event()
+        popen_calls = []
+        original = self.manager._run_ytdlp
+
+        def gated(job, cmd):
+            pre.set()
+            self.assertTrue(go.wait(timeout=2))
+            return original(job, cmd)
+
+        self.manager._run_ytdlp = gated
+
+        def fake(cmd, **kwargs):
+            popen_calls.append(cmd)
+            proc = MagicMock()
+            proc.stdout = iter(["KAGESTREAM_FINAL:/tmp/x.mkv"])
+            proc.wait.return_value = 0
+            proc.returncode = 0
+            proc.poll.return_value = 0
+            return proc
+
+        popen.side_effect = fake
+        with patch("kagestream.youtube.manager.os.path.isfile", return_value=True):
+            job = self.manager.start_download(
+                "https://youtu.be/race", "/tmp", dict(CONFIG)
+            )
+            self.assertTrue(pre.wait(timeout=2))
             self.manager.cancel(job)
+            go.set()
+            self._wait_done(job)
+
+        self.assertEqual(
+            len(popen_calls), 0,
+            "Popen must not run after cancel-before-process",
+        )
+        self.assertEqual(job.state, YoutubeDownloadState.ANNULE)
         self.assertTrue(job.cancel_requested)
+
+    @patch("kagestream.youtube.manager.subprocess.Popen")
+    def test_cancel_signals_running_process(self, popen):
+        """Cancel pendant un wait() bloqué : escalate_process_stop appelé."""
+        release = threading.Event()
+        started = threading.Event()
+        stop_calls = []
+
+        def blocking_popen(cmd, **kwargs):
+            proc = MagicMock()
+            proc.stdout = iter([])
+            proc.poll.return_value = None
+            proc.returncode = -15
+
+            def wait():
+                started.set()
+                release.wait(timeout=3)
+                return -15
+
+            proc.wait.side_effect = wait
+            return proc
+
+        popen.side_effect = blocking_popen
+
+        def fake_stop(job, proc):
+            stop_calls.append(proc)
+            release.set()
+
+        self.manager._stop_worker = fake_stop
+        job = self.manager.start_download(
+            "https://youtu.be/c", "/tmp", dict(CONFIG)
+        )
+        self.assertTrue(started.wait(timeout=2))
+        self.manager.cancel(job)
+        self._wait_done(job, timeout=4)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual(len(stop_calls), 1)
+
+    @patch("kagestream.youtube.manager.subprocess.Popen")
+    def test_cancel_all_one_batch_alert(self, popen):
+        release = threading.Event()
+        waiting = {"n": 0}
+        waiting_lock = threading.Lock()
+
+        def blocking_popen(cmd, **kwargs):
+            proc = MagicMock()
+            proc.stdout = iter([])
+            proc.poll.return_value = None
+            proc.returncode = -15
+
+            def wait():
+                with waiting_lock:
+                    waiting["n"] += 1
+                release.wait(timeout=3)
+                return -15
+
+            proc.wait.side_effect = wait
+            return proc
+
+        popen.side_effect = blocking_popen
+        self.manager._stop_worker = lambda job, proc: release.set()
+
+        j1 = self.manager.start_download("https://youtu.be/1", "/tmp", dict(CONFIG))
+        j2 = self.manager.start_download("https://youtu.be/2", "/tmp", dict(CONFIG))
+        deadline = time.time() + 2
+        while waiting["n"] < 2 and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(waiting["n"], 2)
+        self.alerts.clear()
+        self.manager.cancel_all()
+        _drain_glib()
+        self._wait_done(j1)
+        self._wait_done(j2)
+        _drain_glib()
+        cancel_alerts = [a for a in self.alerts if "arrêt" in a[0].lower()]
+        self.assertEqual(len(cancel_alerts), 1)
 
 
 if __name__ == "__main__":

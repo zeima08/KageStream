@@ -35,3 +35,5 @@ class YoutubeDownloadJob:
     health: str = ""
     last_health_report: str = ""
     error: str = ""
+    # Jeton dans le nom de fichier (ks-…) pour une découverte job-scopée.
+    output_token: str = ""

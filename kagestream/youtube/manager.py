@@ -63,6 +63,8 @@ class YoutubeDownloadManager:
         self._listeners = []
         self._tick_id = None
         self._lock = threading.Lock()
+        # mute les alertes « annulé » individuelles pendant cancel_all
+        self._mute_cancel_alerts = False
 
     # ------------------------------------------------------------------
     # UI notifications
@@ -114,21 +116,37 @@ class YoutubeDownloadManager:
     def latest_job(self) -> Optional[YoutubeDownloadJob]:
         return self.jobs[-1] if self.jobs else None
 
+    def _claimed_paths(self, except_job: Optional[YoutubeDownloadJob] = None) -> set[str]:
+        claimed = set()
+        for job in self.jobs:
+            if job is except_job:
+                continue
+            if job.final_file and os.path.isfile(job.final_file):
+                claimed.add(os.path.normpath(job.final_file))
+        return claimed
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
     def start_download(self, url, folder, config, source_label="YouTube"):
-        label = self._label_from_url(url) if not (config or {}).get("filename") else (
-            config.get("filename") or self._label_from_url(url)
-        )
+        job_id = str(uuid.uuid4())
+        raw = dict(config or {})
+        # Sortie unique si l'utilisateur n'a pas fixé de nom : évite que
+        # find_recent_media_file attribue le fichier d'un job voisin.
+        output_token = ""
+        if not (raw.get("filename") or "").strip():
+            output_token = job_id.replace("-", "")[:10]
+            raw["filename"] = f"ks-{output_token}"
+        label = raw.get("filename") or self._label_from_url(url)
         job = YoutubeDownloadJob(
-            id=str(uuid.uuid4()),
+            id=job_id,
             url=url,
             folder=folder,
-            config=dict(config or {}),
+            config=raw,
             source_label=source_label,
             label=label,
             final_file=folder,
+            output_token=output_token,
         )
         with self._lock:
             self.jobs.append(job)
@@ -138,11 +156,14 @@ class YoutubeDownloadManager:
         return job
 
     def cancel(self, job: YoutubeDownloadJob):
-        if job.state not in ACTIVE_STATES:
-            return
-        job.cancel_requested = True
-        proc = job.process
+        with self._lock:
+            if job.state not in ACTIVE_STATES:
+                return
+            job.cancel_requested = True
+            proc = job.process
         if proc is None:
+            # Pas encore de processus : le worker verra cancel_requested sous
+            # le même verrou avant/après Popen et n'en lancera pas.
             return
         threading.Thread(
             target=self._stop_worker,
@@ -151,8 +172,22 @@ class YoutubeDownloadManager:
         ).start()
 
     def cancel_all(self):
-        for job in list(self.active_jobs()):
+        jobs = list(self.active_jobs())
+        if not jobs:
+            return
+        self._mute_cancel_alerts = True
+        for job in jobs:
             self.cancel(job)
+        n = len(jobs)
+        self._alert(
+            "Téléchargements arrêtés" if n > 1 else "Téléchargement arrêté",
+            (
+                f"{n} téléchargements YouTube sont en cours d’arrêt."
+                if n > 1
+                else "Le téléchargement YouTube est en cours d’arrêt."
+            ),
+            "info",
+        )
 
     def _stop_worker(self, job: YoutubeDownloadJob, proc):
         try:
@@ -165,10 +200,11 @@ class YoutubeDownloadManager:
 
     def shutdown(self):
         procs = []
-        for job in list(self.jobs):
-            job.cancel_requested = True
-            if job.process is not None and job.process.poll() is None:
-                procs.append(job.process)
+        with self._lock:
+            for job in list(self.jobs):
+                job.cancel_requested = True
+                if job.process is not None and job.process.poll() is None:
+                    procs.append(job.process)
         escalate_processes_stop(procs, log_callback=self._log_callback)
 
     def remove_job(self, job: YoutubeDownloadJob):
@@ -215,35 +251,45 @@ class YoutubeDownloadManager:
             self._notify()
 
     def _run_ytdlp(self, job: YoutubeDownloadJob, cmd):
+        """Lance yt-dlp. Retourne ``(None, [])`` si annulé avant Popen."""
         creationflags = 0
         if sys.platform == "win32":
             creationflags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-            creationflags=creationflags,
-            start_new_session=(sys.platform != "win32"),
-        )
-        job.process = process
+        with self._lock:
+            if job.cancel_requested:
+                return None, []
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                creationflags=creationflags,
+                start_new_session=(sys.platform != "win32"),
+            )
+            job.process = process
 
         captured = []
-        for line in process.stdout:
-            clean = line.rstrip()
-            if not clean:
-                continue
-            captured.append(clean)
-            self._log(job, clean)
-            self._inspect_line(job, clean)
+        try:
+            for line in process.stdout:
+                clean = line.rstrip()
+                if not clean:
+                    continue
+                captured.append(clean)
+                self._log(job, clean)
+                self._inspect_line(job, clean)
 
-        process.wait()
-        job.process = None
-        return process.returncode, captured
+            process.wait()
+            return process.returncode, captured
+        finally:
+            with self._lock:
+                if job.process is process:
+                    job.process = None
 
     def _retry_with_forced_cookies(self, job: YoutubeDownloadJob, url, captured):
+        if job.cancel_requested:
+            return None
         if not is_bot_check_error("\n".join(captured)):
             return None
         candidates = cookie_retry_candidates(limit=1)
@@ -289,7 +335,8 @@ class YoutubeDownloadManager:
             returncode, captured = self._run_ytdlp(job, cmd)
 
             if (
-                returncode != 0
+                returncode is not None
+                and returncode != 0
                 and not job.cancel_requested
                 and not cookies_used
             ):
@@ -309,14 +356,19 @@ class YoutubeDownloadManager:
                     returncode, captured = self._run_ytdlp(job, cmd)
 
             if not job.final_file or not os.path.isfile(job.final_file):
-                detected = find_recent_media_file(job.folder, started_at)
+                detected = find_recent_media_file(
+                    job.folder,
+                    started_at,
+                    exclude_paths=self._claimed_paths(except_job=job),
+                    name_substring=job.output_token or None,
+                )
                 if detected:
                     job.final_file = detected
 
             has_final = bool(job.final_file and os.path.isfile(job.final_file))
             label = job.source_label
 
-            if job.cancel_requested:
+            if job.cancel_requested or returncode is None:
                 job.state = YoutubeDownloadState.ANNULE
                 if has_final:
                     job.health = "partiel conservé"
@@ -327,13 +379,19 @@ class YoutubeDownloadManager:
                         job,
                         f"Live {label} arrêté et conservé : {job.final_file}",
                     )
-                    self._alert(
-                        f"Enregistrement {label} arrêté",
-                        f"Le fichier a été finalisé et conservé :\n{job.final_file}",
-                        "info",
-                    )
+                    if not self._mute_cancel_alerts:
+                        self._alert(
+                            f"Enregistrement {label} arrêté",
+                            f"Le fichier a été finalisé et conservé :\n{job.final_file}",
+                            "info",
+                        )
                 else:
-                    partial = find_recent_partial_file(job.folder, started_at)
+                    partial = find_recent_partial_file(
+                        job.folder,
+                        started_at,
+                        exclude_paths=self._claimed_paths(except_job=job),
+                        name_substring=job.output_token or None,
+                    )
                     message = "Le téléchargement a été arrêté avant sa finalisation."
                     if partial:
                         message += f"\n\nFichier partiel conservé :\n{partial}"
@@ -341,7 +399,8 @@ class YoutubeDownloadManager:
                     job.last_health_report = message
                     job.error = message
                     self._log(job, message)
-                    self._alert("Téléchargement interrompu", message, "warning")
+                    if not self._mute_cancel_alerts:
+                        self._alert("Téléchargement interrompu", message, "warning")
 
             elif returncode == 0 and has_final:
                 job.state = YoutubeDownloadState.TERMINE
@@ -381,7 +440,8 @@ class YoutubeDownloadManager:
                 )
 
         except Exception as e:
-            job.process = None
+            with self._lock:
+                job.process = None
             job.state = YoutubeDownloadState.ERREUR
             job.health = "problème détecté"
             job.error = str(e)
@@ -390,12 +450,14 @@ class YoutubeDownloadManager:
             self._alert(f"Erreur {job.source_label}", str(e), "error")
 
         finally:
-            job.process = None
+            with self._lock:
+                job.process = None
             if job.state in ACTIVE_STATES:
-                # Sécurité : ne jamais laisser un job « actif » après le worker.
                 job.state = (
                     YoutubeDownloadState.ANNULE
                     if job.cancel_requested
                     else YoutubeDownloadState.ERREUR
                 )
+            if self._mute_cancel_alerts and not self.has_active():
+                self._mute_cancel_alerts = False
             self._notify()
