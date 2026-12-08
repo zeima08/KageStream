@@ -10,6 +10,12 @@
 import os
 from pathlib import Path
 
+from PyInstaller.utils.hooks import (
+    collect_data_files,
+    collect_submodules,
+    copy_metadata,
+)
+
 
 project_dir = Path(SPECPATH).resolve()
 source_file = project_dir / 'kagestream.py'
@@ -33,12 +39,28 @@ icon_file = Path(
 if not icon_file.is_file():
     raise SystemExit(f'Icône introuvable : {icon_file} (voir scripts/build-macos.sh)')
 
+# Streamlink est embarqué (installé dans le venv par build-macos.sh) et lancé
+# par « KageStream --run-streamlink ». KageStream ne l'importe jamais
+# directement : ses modules sont donc déclarés ici. Les plugins sont chargés
+# depuis le dossier streamlink/plugins (fichiers .py et _plugins.json, dont la
+# somme est vérifiée grâce aux métadonnées du paquet) : ils doivent exister en
+# vrais fichiers dans le bundle, pas seulement dans l'archive PYZ.
+streamlink_hiddenimports = (
+    collect_submodules('streamlink') + collect_submodules('streamlink_cli')
+)
+if not streamlink_hiddenimports:
+    raise SystemExit('Streamlink est absent du venv : lance scripts/build-macos.sh.')
+streamlink_datas = (
+    collect_data_files('streamlink', subdir='plugins', include_py_files=True)
+    + copy_metadata('streamlink')
+)
+
 a = Analysis(
     [str(source_file)],
     pathex=[str(project_dir)],
     binaries=[],
-    datas=[(str(assets_dir), 'assets')],
-    hiddenimports=[],
+    datas=[(str(assets_dir), 'assets')] + streamlink_datas,
+    hiddenimports=streamlink_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -11,6 +11,7 @@
 #                        un release peut passer KageStream-v0.10.0-macOS-arm64.dmg
 #   PYINSTALLER_VERSION  version de PyInstaller (défaut : 6.22.3, la version
 #                        validée par le spike CI)
+#   STREAMLINK_VERSION   version de Streamlink embarquée (défaut : 8.6.3)
 #   PYTHON               interpréteur (défaut : python3, celui de Homebrew)
 set -euo pipefail
 
@@ -19,6 +20,7 @@ cd "$ROOT_DIR"
 
 PYTHON="${PYTHON:-python3}"
 PYINSTALLER_VERSION="${PYINSTALLER_VERSION:-6.22.3}"
+STREAMLINK_VERSION="${STREAMLINK_VERSION:-8.6.3}"
 DMG_NAME="${1:-${DMG_NAME:-KageStream-macOS-arm64.dmg}}"
 VENV_DIR="$ROOT_DIR/.venv-macos"
 BUILD_DIR="$ROOT_DIR/build/macos"
@@ -78,8 +80,12 @@ export KAGESTREAM_ICNS="$BUILD_DIR/KageStream.icns"
 # PyPI officiel).
 echo "== Environnement Python =="
 "$PYTHON" -m venv --system-site-packages "$VENV_DIR"
-"$VENV_DIR/bin/python" -m pip install --quiet "pyinstaller==$PYINSTALLER_VERSION"
+# Streamlink est embarqué dans le .app (KageStream --run-streamlink) : il n'a
+# ni AppImage ni build portable pour macOS. Version figée, comme PyInstaller.
+"$VENV_DIR/bin/python" -m pip install --quiet \
+    "pyinstaller==$PYINSTALLER_VERSION" "streamlink==$STREAMLINK_VERSION"
 "$VENV_DIR/bin/python" -c "import gi; print('PyGObject :', gi.__file__)"
+"$VENV_DIR/bin/python" -m streamlink --version
 "$VENV_DIR/bin/python" -m PyInstaller --version
 
 # --- .app ---

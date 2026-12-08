@@ -44,4 +44,8 @@ jobs:
             tests.test_schedule \
             tests.test_youtube_session \
             tests.test_youtube_download_manager \
+            tests.test_discovery \
+            tests.test_installer_macos \
+            tests.test_installer_windows \
+            tests.test_main_dispatch \
             -v

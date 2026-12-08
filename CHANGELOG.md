@@ -10,12 +10,17 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 - **Paquet macOS expérimental** (Apple Silicon, macOS 15 « Sequoia » ou plus récent) : `KageStream.app` construit avec PyInstaller (`kagestream-macos.spec`, mode onedir, identifiant `io.github.zeima08.kagestream`, `LSMinimumSystemVersion` 15.0) puis livré dans un `.dmg` (`KageStream-macOS-arm64.dmg`, avec un raccourci vers Applications). `scripts/build-macos.sh` fabrique l'icône `.icns` à partir de `kagestream.png` (sips + iconutil), prépare le venv avec PyInstaller 6.22.3 et crée le `.dmg` avec `hdiutil` ; le nom du `.dmg` et la version sont paramétrables pour une future release. Rien n'est encore publié dans les releases.
 - **Workflow `Build macOS DMG`** (`.github/workflows/build-macos.yml`, runner `macos-15`) : construit le `.dmg`, puis `scripts/smoke-test-macos.sh` le monte, vérifie la signature (`codesign --verify --deep --strict`), l'architecture, les versions minimales de macOS des bibliothèques, lance `--self-test` puis un démarrage normal qui doit rester en vie 15 secondes, et publie le `.dmg` et des captures d'écran en artefacts. Cette vérification ne remplace pas un essai sur un vrai Mac.
+- **Streamlink embarqué dans le .app macOS** : `build-macos.sh` installe Streamlink 8.6.3 (version figée) dans le venv de build, `kagestream-macos.spec` embarque ses modules, ses plugins et ses métadonnées, et la nouvelle option interne `KageStream --run-streamlink …` lance sa ligne de commande (`streamlink_cli.main:main`, son point d'entrée officiel). Comme le reste du code lance un exécutable `streamlink`, KageStream écrit dans son dossier d'outils un petit lanceur `streamlink` qui relaie vers l'app ; il est réécrit si l'app change de place. Le bouton d'installation de Streamlink indique simplement la version embarquée. Le test de fumée vérifie `--run-streamlink --version` et la reconnaissance d'une URL Twitch.
+- **FFmpeg et FFprobe pour macOS arm64** depuis **Outils → Dépendances** : builds statiques de Martin Riedl (ffmpeg.martin-riedl.de, signés Developer ID par leur auteur), version 9.1 figée dans le code avec les sommes SHA-256 des deux archives, vérifiées avant extraction. Le workflow macOS fait ce téléchargement pour de vrai et lance les binaires.
+- **Outils Homebrew détectés sous macOS** : `/opt/homebrew/bin` puis `/usr/local/bin` sont fouillés après les emplacements habituels, car une app lancée depuis le Finder n'a pas ces dossiers dans son `PATH`.
 
 ### Modifié
 
+- **`kagestream/main.py` ne charge plus GTK au moment de l'import** : GTK n'est importé que pour ouvrir la fenêtre, si bien que `--run-streamlink` démarre sans interface.
+
 - **Workflow du spike macOS retiré** (`spike-macos.yml` et `scripts/spike_macos_gtk.py`), devenus inutiles : le build macOS réel les remplace.
 
-> macOS reste **expérimental et non testé sur du matériel réel**. L'app est signée « ad hoc » seulement (ni Developer ID ni notarisation) : Gatekeeper la bloque tant que tu ne l'as pas autorisée (voir le README). Les outils externes (FFmpeg, Streamlink…) ne sont pas encore pris en charge sous macOS.
+> macOS reste **expérimental et non testé sur du matériel réel**. L'app est signée « ad hoc » seulement (ni Developer ID ni notarisation) : Gatekeeper la bloque tant que tu ne l'as pas autorisée (voir le README). FFmpeg et Streamlink sous macOS n'ont été vérifiés que sur un runner GitHub.
 
 ## [0.9.0] - 2026-12-08
 
