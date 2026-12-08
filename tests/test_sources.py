@@ -1,5 +1,4 @@
 import unittest
-from unittest.mock import patch
 
 from kagestream.media.sources import (
     direct_source_filename,

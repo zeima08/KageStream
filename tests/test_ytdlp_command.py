@@ -1,4 +1,3 @@
-import os
 import unittest
 
 from kagestream.media.ytdlp_command import (

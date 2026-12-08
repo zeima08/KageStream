@@ -70,7 +70,7 @@ def download_size_bytes(target_file: str = "", final_file: str = "") -> int:
         for entry in os.scandir(folder):
             if not entry.is_file():
                 continue
-            if entry.name.startswith(stem):
+            if entry.name.startswith(stem + "."):
                 try:
                     total += entry.stat().st_size
                 except OSError:
