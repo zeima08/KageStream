@@ -217,7 +217,10 @@ class PlaylistsPageMixin:
 
         def selection_changed(*_args):
             _model, tree_iter = selection.get_selected()
-            has_selection = tree_iter is not None and not bool(self.process)
+            has_selection = (
+                tree_iter is not None
+                and not self.youtube_download_manager.has_active()
+            )
             dialog.set_response_sensitive(Gtk.ResponseType.OK, has_selection)
             dialog.set_response_sensitive(Gtk.ResponseType.APPLY, has_selection)
 

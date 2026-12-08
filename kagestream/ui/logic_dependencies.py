@@ -324,10 +324,10 @@ class DependenciesLogicMixin:
             )
             return
 
-        if self.process:
+        if self.youtube_download_manager.has_active():
             self.show_message(
-                "Enregistrement en cours",
-                "Arrête l’enregistrement avant de modifier les dépendances.",
+                "Téléchargement en cours",
+                "Arrête les téléchargements YouTube avant de modifier les dépendances.",
                 Gtk.MessageType.WARNING
             )
             return
@@ -451,10 +451,10 @@ class DependenciesLogicMixin:
         if self.ytdlp_installing or self.dependency_installing:
             return
 
-        if self.process:
+        if self.youtube_download_manager.has_active():
             self.show_message(
-                "Enregistrement en cours",
-                "Arrête l’enregistrement avant d’installer ou de mettre à jour yt-dlp.",
+                "Téléchargement en cours",
+                "Arrête les téléchargements YouTube avant d’installer ou de mettre à jour yt-dlp.",
                 Gtk.MessageType.WARNING
             )
             return
