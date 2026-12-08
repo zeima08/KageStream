@@ -47,7 +47,7 @@ if errorlevel 1 (
 echo.
 echo == Verification de l'environnement Python/GTK ==
 echo KageStream a besoin de Python + PyGObject + GTK3. Sur Windows, la seule voie fiable
-echo est l'environnement MSYS2 MinGW64 ^(il n'existe pas de paquet PyGObject officiel sur PyPI^).
+echo est l'environnement MSYS2 UCRT64 ^(il n'existe pas de paquet PyGObject officiel sur PyPI^).
 
 where python >nul 2>nul
 if errorlevel 1 (
@@ -88,7 +88,7 @@ echo.
 echo == Mise a jour des paquets MSYS2 utiles si possible ==
 where pacman >nul 2>nul
 if not errorlevel 1 (
-    pacman -S --needed --noconfirm mingw-w64-x86_64-python-pip mingw-w64-x86_64-python-gobject mingw-w64-x86_64-gtk3
+    pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-python-pip mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-gtk3
 ) else (
     echo "pacman" introuvable depuis ce terminal : verifie manuellement que GTK3/PyGObject sont a jour.
 )
@@ -174,7 +174,7 @@ echo == Lancement de %APP_NAME% ==
 echo FFmpeg, yt-dlp et Deno restent a installer depuis l'onglet Outils au premier
 echo lancement ^(telechargement direct integre a KageStream^).
 echo Si la fenetre ne s'ouvre pas ou plante immediatement, relance ce script depuis
-echo le terminal "MSYS2 MinGW64" pour que les bibliotheques GTK soient sur le PATH.
+echo le terminal "MSYS2 UCRT64" pour que les bibliotheques GTK soient sur le PATH.
 echo.
 
 rem Les runners d'integration continue definissent la variable CI : lancer la GUI
@@ -194,12 +194,12 @@ exit /B %RUN_RESULT%
 :print_msys2_help
 echo.
 echo 1. Installe MSYS2 depuis https://www.msys2.org/
-echo 2. Ouvre le terminal "MSYS2 MinGW64" ^(pas "MSYS2 MSYS", pas "MSYS2 UCRT64"^).
+echo 2. Ouvre le terminal "MSYS2 UCRT64" ^(pas "MSYS2 MSYS", pas "MSYS2 MINGW64"^).
 echo 3. Dans ce terminal, lance :
 echo      pacman -Syu
 echo    Si le terminal se ferme et demande de le relancer, relance-le puis refais pacman -Syu.
 echo 4. Toujours dans ce terminal, lance :
-echo      pacman -S --needed mingw-w64-x86_64-python mingw-w64-x86_64-python-pip mingw-w64-x86_64-python-gobject mingw-w64-x86_64-gtk3
-echo 5. Relance ce script depuis ce meme terminal MSYS2 MinGW64 :
+echo      pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-python-pip mingw-w64-ucrt-x86_64-python-gobject mingw-w64-ucrt-x86_64-gtk3
+echo 5. Relance ce script depuis ce meme terminal MSYS2 UCRT64 :
 echo      ./build-windows.bat
 exit /B 1
