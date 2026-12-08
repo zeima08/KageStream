@@ -8,6 +8,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ### Ajouté
 
+- **Option `--self-test`** (avec `--self-test-report FICHIER`) : vérifie que KageStream démarre vraiment — GTK 3, icône embarquée, fuseaux horaires, fenêtre principale construite, affichée puis fermée — et quitte avec le code 0 ou 1. La CI Windows l'exécute sur le `KageStream.exe` produit, puis le lance normalement et vérifie qu'il reste en vie ; la CI Linux l'exécute aussi sous Xvfb.
+
 - Choix facultatif du navigateur dans **Outils → Dépendances → Session YouTube** pour transmettre ses cookies à yt-dlp lors de l’analyse et du téléchargement des vidéos, lives, playlists et pistes YouTube Music.
 - **Forçage automatique des cookies YouTube** : quand yt-dlp est bloqué par « Sign in to confirm you're not a bot », KageStream détecte le blocage dans sa sortie, cherche un navigateur dont le profil existe sur la machine (Firefox, Chrome, Edge, Chromium, Brave, Vivaldi, Opera) et relance automatiquement l’analyse ou le téléchargement avec ses cookies — même si aucune session n’a été sélectionnée dans Outils. Le navigateur retenu devient la session active (visible dans **Session YouTube**). Si le navigateur choisi manuellement ne peut pas être lu (profil verrouillé, trousseau de clés indisponible), la relance essaie un autre navigateur détecté.
 - Anti-collision des fichiers de capture : deux captures démarrées avec le même nom ne s’écrasent plus — la seconde devient automatiquement `nom-2.ts`, puis `nom-3.ts`, etc., y compris pour les captures programmées.
@@ -23,6 +25,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - `appimagetool` est épinglé à la version 1.9.1 avec son empreinte SHA-256 dans `build-linux.sh`, vérifiée à chaque exécution — y compris si le fichier est déjà présent en cache.
 
 ### Modifié
+
+- **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`, avec en plus `python-tzdata` : Windows n'a pas de base de fuseaux horaires système, et sans ce paquet l'exécutable échouait sur `ZoneInfo("Asia/Tokyo")` (horloge de la fenêtre).
 
 - La finalisation d’une capture (vérification du TS, remux, conversion) passe désormais par une file d’attente séquentielle interne : un seul remux/conversion actif à la fois, même si plusieurs captures se terminent en même temps, pour éviter de saturer le CPU. L’enregistrement lui-même reste pleinement parallèle.
 - Les décisions « Vérifier le TS / Remuxer directement », « Continuer le remux / Conserver le TS » et le repli MKV, auparavant des boîtes de dialogue bloquantes, sont maintenant des boutons non bloquants sur la ligne de chaque capture dans l’onglet **Captures** — une capture en attente de décision ne gèle plus le suivi des autres captures en cours.

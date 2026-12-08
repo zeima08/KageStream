@@ -49,3 +49,6 @@ jobs:
 
       - name: Tests unitaires
         run: xvfb-run -a python3 -m unittest discover -s tests -v
+
+      - name: Auto-test de démarrage (--self-test)
+        run: xvfb-run -a python3 kagestream.py --self-test

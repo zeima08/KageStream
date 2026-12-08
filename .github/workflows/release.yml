@@ -64,14 +64,15 @@ jobs:
       - name: Installer Python, GTK 3, PyGObject, PyInstaller et pip
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-python-pip
-            mingw-w64-x86_64-python-gobject
-            mingw-w64-x86_64-gtk3
-            mingw-w64-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-pip
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python-tzdata
 
       - name: Construire KageStream.exe
         shell: msys2 {0}
@@ -81,13 +82,17 @@ jobs:
           # MSYS2 convertit les arguments commençant par « / » en chemins :
           # sans cette neutralisation, cmd ne reçoit pas ses options.
           export MSYS2_ARG_CONV_EXCL='*'
-          export PATH="/mingw64/bin:$PATH"
+          export PATH="/ucrt64/bin:$PATH"
           cmd.exe /D /C build-windows.bat
           test -f dist/KageStream.exe || {
             echo "::error::build-windows.bat n'a produit aucun exécutable"
             ls -la dist 2>/dev/null || true
             exit 1
           }
+
+      - name: Test de fumée de KageStream.exe
+        shell: pwsh
+        run: ./scripts/smoke-test-windows.ps1
 
       # Il n'existe pas d'installateur Streamlink intégré à KageStream sous
       # Windows, et l'installer via pip exigerait de compiler cffi, lxml et

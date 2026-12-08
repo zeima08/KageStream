@@ -18,22 +18,22 @@ jobs:
       - name: Récupérer les sources
         uses: actions/checkout@v4
 
-      # MinGW64 (et non UCRT64) : c'est l'environnement documenté dans le
-      # README et dans build-windows.bat — la CI doit tester le même chemin
-      # que celui indiqué aux utilisateurs.
-      # Noms pacman vérifiés un par un sur packages.msys2.org : le seul écart
-      # historique était PyInstaller, packagé « pyinstaller » et non
-      # « python-pyinstaller ».
+      # UCRT64 : c'est l'environnement documenté dans le README et dans
+      # build-windows.bat — la CI doit tester le même chemin que celui indiqué
+      # aux utilisateurs. MINGW64 ne fournit plus PyInstaller (paquet retiré de
+      # packages.msys2.org) ; UCRT64 est l'environnement recommandé par MSYS2.
+      # Noms pacman vérifiés un par un sur packages.msys2.org (ucrt64).
       - name: Installer Python, GTK 3, PyGObject et PyInstaller
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-python-gobject
-            mingw-w64-x86_64-gtk3
-            mingw-w64-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-gobject
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-pyinstaller
+            mingw-w64-ucrt-x86_64-python-tzdata
 
       - name: Construire KageStream.exe
         shell: msys2 {0}
@@ -49,7 +49,7 @@ jobs:
           export MSYS2_ARG_CONV_EXCL='*'
           # Le runner Windows préinstalle un Python sans PyGObject : on force
           # celui de MSYS2 en tête du PATH.
-          export PATH="/mingw64/bin:$PATH"
+          export PATH="/ucrt64/bin:$PATH"
           # Conversion désactivée juste au-dessus : les options /D et /C
           # arrivent intactes à cmd.exe.
           cmd.exe /D /C build-windows.bat
@@ -69,6 +69,12 @@ jobs:
           }
           Get-Item "dist/KageStream.exe" | Format-List Name, Length, LastWriteTime
           Get-FileHash "dist/KageStream.exe" -Algorithm SHA256
+
+      # Prouve que l'exécutable démarre, depuis un PowerShell sans MSYS2 dans
+      # le PATH : un build « réussi » dont le .exe ne se lance pas ne compte pas.
+      - name: Test de fumée de KageStream.exe
+        shell: pwsh
+        run: ./scripts/smoke-test-windows.ps1
 
       - name: Publier l’exécutable
         uses: actions/upload-artifact@v4
