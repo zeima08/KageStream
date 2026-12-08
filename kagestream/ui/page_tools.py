@@ -32,6 +32,7 @@ class ToolsPages:
         self.diagnostic_button = None
         self._browser_combo = None
         self._applying_session_to_combo = False
+        self.build()
 
     def build(self):
         self._build_dependencies_page()

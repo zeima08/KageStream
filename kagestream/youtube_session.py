@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from typing import Optional
 
 
 Listener = Callable[[Optional[str]], None]
+
+_log = logging.getLogger(__name__)
 
 
 class YouTubeSession:
@@ -28,6 +31,13 @@ class YouTubeSession:
     La liste des écouteurs est protégée par un verrou ; la notification
     itère une copie, pour qu'un écouteur puisse s'ajouter ou se retirer
     pendant la notification sans corrompre l'itération.
+
+    Exceptions des écouteurs
+    ------------------------
+    Chaque écouteur est isolé : une exception est journalisée et les
+    suivants continuent. Choix assumé — un bug d'affichage (combo GTK,
+    etc.) ne doit pas faire échouer le thread de téléchargement ou de
+    relance anti-robot qui a muté la session.
     """
 
     def __init__(self):
@@ -52,10 +62,14 @@ class YouTubeSession:
             self._browser = normalized
             listeners = list(self._listeners)
         for listener in listeners:
-            listener(normalized)
-
-    # Alias historique : DownloadTools.browser_forcer / retries anti-robot.
-    force_browser = set_browser
+            try:
+                listener(normalized)
+            except Exception:
+                _log.exception(
+                    "Écouteur YouTubeSession en échec (browser=%r) — "
+                    "les autres écouteurs et le thread appelant continuent",
+                    normalized,
+                )
 
     def add_listener(self, callback: Listener) -> None:
         with self._lock:

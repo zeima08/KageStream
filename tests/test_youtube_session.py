@@ -27,11 +27,6 @@ class YouTubeSessionModelTests(unittest.TestCase):
                 session.set_browser(value)
                 self.assertIsNone(session.cookies_browser)
 
-    def test_force_browser_alias(self):
-        session = YouTubeSession()
-        session.force_browser("edge")
-        self.assertEqual(session.cookies_browser, "edge")
-
     def test_listener_notified_on_change(self):
         session = YouTubeSession()
         seen = []
@@ -40,6 +35,19 @@ class YouTubeSessionModelTests(unittest.TestCase):
         session.set_browser("brave")  # inchangé → pas de second appel
         session.set_browser(None)
         self.assertEqual(seen, ["brave", None])
+
+    def test_listener_exception_does_not_stop_others(self):
+        session = YouTubeSession()
+        seen = []
+
+        def boom(_browser):
+            raise RuntimeError("affichage cassé")
+
+        session.add_listener(boom)
+        session.add_listener(seen.append)
+        session.set_browser("edge")
+        self.assertEqual(session.cookies_browser, "edge")
+        self.assertEqual(seen, ["edge"])
 
     def test_remove_listener(self):
         session = YouTubeSession()

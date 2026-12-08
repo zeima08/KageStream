@@ -159,8 +159,9 @@ class KageStreamWindow(
             self.show_diagnostic,
             self.youtube_session,
         )
-        self.tools_pages.build()
-        # Alias pour log_text et le reste du code historique.
+        # TODO: alias transitoire — le vrai correctif est d'injecter une
+        # fonction de journalisation au lieu d'écrire dans un Gtk.TextView.
+        # Disparaît quand le journal technique sera extrait (voir ROADMAP).
         self.log = self.tools_pages.log
 
         self.on_stream_profile_changed(self.stream_profile)
