@@ -34,8 +34,8 @@ L’interface est organisée autour d’une barre latérale (**Capturer**, **Cap
 
 Les versions publiées se téléchargent depuis la page **Releases** du dépôt, sans compte ni compilation :
 
-- `KageStream-v0.8.0-x86_64.AppImage` pour Linux ;
-- `KageStream-v0.8.0-Windows-x86_64.zip` pour Windows (l’exécutable et Streamlink) ;
+- `KageStream-v0.9.0-x86_64.AppImage` pour Linux ;
+- `KageStream-v0.9.0-Windows-x86_64.zip` pour Windows (l’exécutable et Streamlink) ;
 - `SHA256SUMS` avec les sommes des deux fichiers, à vérifier avant usage :
 
 ```bash
