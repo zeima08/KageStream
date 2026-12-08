@@ -48,5 +48,7 @@ if ($app.HasExited) {
     throw "KageStream.exe s'est arrêté seul (code $($app.ExitCode)) avant $AliveSeconds s"
 }
 Write-Host "KageStream.exe tourne toujours (PID $($app.Id))."
-Stop-Process -Id $app.Id -Force
+# /T : l'exe PyInstaller « onefile » a un processus fils ; Stop-Process seul
+# le laissait orphelin sur le runner.
+taskkill /PID $app.Id /T /F | Out-Null
 Write-Host "Test de fumée OK."
