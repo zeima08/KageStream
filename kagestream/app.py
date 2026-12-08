@@ -1,13 +1,5 @@
 import os
-import sys
-import re
-import subprocess
-import threading
-import time
-import platform
-import json
-from urllib.parse import unquote, urlparse
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import gi
@@ -18,44 +10,7 @@ from gi.repository import Gtk, GLib, Gdk
 from kagestream.constants import (
     APP_TITLE,
     ICON_PATH,
-    DIRECT_STREAM_USER_AGENT,
-    DIRECT_STREAM_HEADERS,
     MAX_LOG_LINES,
-)
-from kagestream.utils.paths import app_dir, external_app_dir, user_bin_dir, is_frozen, open_folder
-from kagestream.utils.filenames import sanitize_filename
-from kagestream.utils.playlists import parse_playlist_file, playlist_title_from_location
-from kagestream.deps.discovery import (
-    find_tool,
-    find_javascript_runtime,
-    get_tool_version,
-    version_tuple,
-    is_newer_version,
-    get_latest_streamlink_version,
-    get_latest_ytdlp_version,
-    get_streamlink_installed_version,
-    get_ffmpeg_installed_version,
-    get_ytdlp_installed_version,
-)
-from kagestream.deps.installer import (
-    download_ytdlp_binary,
-    download_deno_binary,
-    download_streamlink_appimage,
-    download_ffmpeg_binaries,
-    ytdlp_release_asset,
-)
-from kagestream.media.ytdlp import analyze_url as ytdlp_analyze_url
-from kagestream.media.ytdlp import (
-    analysis_error_message,
-    cookie_retry_candidates,
-    is_bot_check_error,
-    is_replay_site_url,
-    replay_site_label,
-    youtube_cookie_args,
-)
-from kagestream.media.process import (
-    escalate_process_stop as escalate_process_stop_impl,
-    wait_file_closed as wait_file_closed_impl,
 )
 from kagestream.download.manager import DownloadManager
 from kagestream.capture.manager import CaptureManager
@@ -66,18 +21,19 @@ from kagestream.ui.downloads_page import build_downloads_page
 from kagestream.ui.captures_page import build_captures_page
 from kagestream.ui.page_capture import CapturePageMixin
 from kagestream.ui.page_youtube import YoutubePageMixin
-from kagestream.ui.page_tools import ToolsPageMixin
+from kagestream.ui.page_tools import ToolsPages
 from kagestream.ui.page_playlists import PlaylistsPageMixin
 from kagestream.ui.logic_links import LinkLogicMixin
 from kagestream.ui.logic_youtube import YoutubeJobMixin
 from kagestream.ui.logic_capture import CaptureLogicMixin
 from kagestream.ui.logic_dependencies import DependenciesLogicMixin
+from kagestream.youtube_session import YouTubeSession
+from kagestream.youtube.manager import YoutubeDownloadManager
 
 
 class KageStreamWindow(
     CapturePageMixin,
     YoutubePageMixin,
-    ToolsPageMixin,
     PlaylistsPageMixin,
     LinkLogicMixin,
     YoutubeJobMixin,
@@ -94,15 +50,6 @@ class KageStreamWindow(
         if os.path.isfile(ICON_PATH):
             self.set_icon_from_file(ICON_PATH)
 
-        self.process = None
-        self.user_stopped = False
-        self.recording_start = None
-        self.current_ts_file = None
-        self.final_file = None
-        self.stats_timer_id = None
-        self.active_backend = None
-        self.active_source_label = "YouTube"
-        self.youtube_progress = ""
         self.youtube_auto_only_codes = set()
         self.javascript_runtime_name = None
         self.javascript_runtime_path = None
@@ -120,10 +67,17 @@ class KageStreamWindow(
         self.ffprobe = None
         self.ytdlp = None
         self.aria2c = None
-        self.youtube_cookies_browser = None
+        self.youtube_session = YouTubeSession()
 
         self.download_manager = DownloadManager(self.download_tools)
         self.capture_manager = CaptureManager(self.capture_tools, self.log_text)
+        self.youtube_download_manager = YoutubeDownloadManager(
+            self.ytdlp_tools,
+            self.youtube_session,
+            self.log_text,
+            alert_callback=self._youtube_download_alert,
+        )
+        self.youtube_download_manager.add_listener(self.refresh_youtube_download_ui)
 
         self.build_ui()
         self.check_dependencies(silent=True)
@@ -152,13 +106,10 @@ class KageStreamWindow(
         except Exception as e:
             self.log_text(f"[INFO] Erreur à l’arrêt des téléchargements : {e}")
 
-        if self.process is not None:
-            try:
-                self.user_stopped = True
-                escalate_process_stop_impl(self.process, log_callback=self.log_text)
-            except Exception:
-                pass
-            self.process = None
+        try:
+            self.youtube_download_manager.shutdown()
+        except Exception as e:
+            self.log_text(f"[INFO] Erreur à l’arrêt des téléchargements YouTube : {e}")
 
     def build_ui(self):
         outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -195,7 +146,16 @@ class KageStreamWindow(
             "downloads",
             "Téléchargements"
         )
-        self.build_tools_pages()
+        self.tools_pages = ToolsPages(
+            self.stack,
+            self.show_update_checker,
+            self.show_diagnostic,
+            self.youtube_session,
+        )
+        # TODO: alias transitoire — le vrai correctif est d'injecter une
+        # fonction de journalisation au lieu d'écrire dans un Gtk.TextView.
+        # Disparaît quand le journal technique sera extrait (voir ROADMAP).
+        self.log = self.tools_pages.log
 
         self.on_stream_profile_changed(self.stream_profile)
         self.install_shortcuts()
@@ -301,12 +261,6 @@ class KageStreamWindow(
         if not existing:
             return False
 
-        if self.process:
-            for name in existing:
-                widget = getattr(self, name)
-                widget.set_sensitive(name == "stop_button")
-            return False
-
         available = bool(self.streamlink or self.ffmpeg)
         for name in capture_buttons:
             if hasattr(self, name):
@@ -314,27 +268,30 @@ class KageStreamWindow(
 
         url = self.youtube_url_entry.get_text().strip()
         js_runtime_needed = self.is_youtube_url(url) or not url
+        youtube_ready = bool(self.ytdlp and self.ffmpeg) and (
+            self.javascript_runtime_path or not js_runtime_needed
+        )
+        # Les téléchargements YouTube sont parallèles : Start reste disponible
+        # pendant qu'un job tourne ; Stop suit has_active().
         if hasattr(self, "test_button"):
             self.test_button.set_sensitive(bool(self.ytdlp))
         if hasattr(self, "start_button"):
-            self.start_button.set_sensitive(
-                bool(self.ytdlp and self.ffmpeg)
-                and (self.javascript_runtime_path or not js_runtime_needed)
-            )
+            self.start_button.set_sensitive(youtube_ready)
 
         if hasattr(self, "stop_button"):
-            self.stop_button.set_sensitive(False)
+            self.stop_button.set_sensitive(
+                self.youtube_download_manager.has_active()
+            )
         return False
 
-    def set_recording_controls(self, recording):
-        for name in ("test_button", "start_button", "capture_test_button",
-                     "capture_start_button"):
-            if hasattr(self, name):
-                getattr(self, name).set_sensitive(not recording)
-        if hasattr(self, "stop_button"):
-            self.stop_button.set_sensitive(recording)
-        if not recording:
-            self.refresh_action_buttons()
+    def _youtube_download_alert(self, title, message, level):
+        mapping = {
+            "info": Gtk.MessageType.INFO,
+            "warning": Gtk.MessageType.WARNING,
+            "error": Gtk.MessageType.ERROR,
+        }
+        self.show_message(title, message, mapping.get(level, Gtk.MessageType.INFO))
+        return False
 
     def log_startup(self):
         self.log_text("========================================")

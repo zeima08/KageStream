@@ -42,4 +42,7 @@ jobs:
             tests.test_sources \
             tests.test_process \
             tests.test_file_health \
+            tests.test_schedule \
+            tests.test_youtube_session \
+            tests.test_youtube_download_manager \
             -v

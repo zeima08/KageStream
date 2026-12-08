@@ -67,6 +67,9 @@ def build_ytdlp_command(url, folder, config, tools, cookies_browser=None):
         "--merge-output-format", container,
         "--remux-video", container,
         "--output", youtube_output_template(folder, config["filename"], is_playlist),
+        # before_dl : ``%(filename)s`` = chemin prévu depuis -o (pas encore
+        # ``filepath``, réservé à après le DL). after_move : chemin final.
+        "--print", "before_dl:KAGESTREAM_TARGET:%(filename)s",
         "--print", "after_move:KAGESTREAM_FINAL:%(filepath)s",
     ]
 

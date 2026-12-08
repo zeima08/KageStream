@@ -1,49 +1,18 @@
 """Analyse et test des liens, routage Streamlink / FFmpeg direct / yt-dlp."""
 
-import os
-import sys
 import re
 import subprocess
 import threading
-import time
-import platform
-import json
-from urllib.parse import unquote, urlparse
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
+from datetime import datetime
 
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-from kagestream.constants import (
-    APP_TITLE,
-    ICON_PATH,
-    DIRECT_STREAM_USER_AGENT,
-    DIRECT_STREAM_HEADERS,
-    MAX_LOG_LINES,
-)
-from kagestream.utils.paths import app_dir, external_app_dir, user_bin_dir, is_frozen, open_folder
 from kagestream.utils.filenames import sanitize_filename
-from kagestream.utils.playlists import parse_playlist_file, playlist_title_from_location
 from kagestream.deps.discovery import (
-    find_tool,
-    find_javascript_runtime,
-    get_tool_version,
     version_tuple,
-    is_newer_version,
-    get_latest_streamlink_version,
-    get_latest_ytdlp_version,
-    get_streamlink_installed_version,
-    get_ffmpeg_installed_version,
-    get_ytdlp_installed_version,
-)
-from kagestream.deps.installer import (
-    download_ytdlp_binary,
-    download_deno_binary,
-    download_streamlink_appimage,
-    download_ffmpeg_binaries,
-    ytdlp_release_asset,
 )
 from kagestream.media.sources import (
     direct_source_filename,
@@ -56,21 +25,9 @@ from kagestream.media.sources import (
 from kagestream.media.ytdlp import analyze_url as ytdlp_analyze_url
 from kagestream.media.ytdlp import (
     analysis_error_message,
-    cookie_retry_candidates,
-    is_bot_check_error,
     is_replay_site_url,
     replay_site_label,
-    youtube_cookie_args,
 )
-from kagestream.media.process import (
-    escalate_process_stop as escalate_process_stop_impl,
-    wait_file_closed as wait_file_closed_impl,
-)
-from kagestream.download.manager import DownloadManager
-from kagestream.capture.manager import CaptureManager
-from kagestream.ui.music_page import build_music_page
-from kagestream.ui.downloads_page import build_downloads_page
-from kagestream.ui.captures_page import build_captures_page
 
 
 
@@ -205,8 +162,8 @@ class LinkLogicMixin:
             self.javascript_runtime_name,
             self.javascript_runtime_path,
             log_callback=self.log_text,
-            cookies_browser=self.youtube_cookies_browser,
-            browser_callback=self.force_youtube_browser,
+            cookies_browser=self.youtube_session.cookies_browser,
+            browser_callback=self.youtube_session.set_browser,
         )
 
     def subtitle_display_name(self, code, tracks):

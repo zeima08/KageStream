@@ -1,4 +1,3 @@
-import os
 import unittest
 
 from kagestream.media.ytdlp_command import (
@@ -124,6 +123,15 @@ class YtdlpCommandTests(unittest.TestCase):
     def test_final_marker_present(self):
         cmd = self.build()
         self.assertIn("after_move:KAGESTREAM_FINAL:%(filepath)s", cmd)
+
+    def test_before_dl_target_marker_present(self):
+        cmd = self.build()
+        self.assertIn("before_dl:KAGESTREAM_TARGET:%(filename)s", cmd)
+        # Sans filename forcé : le template titre/id reste sur -o.
+        output = cmd[cmd.index("--output") + 1]
+        self.assertIn("%(title).120s", output)
+        self.assertIn("%(id)s", output)
+        self.assertNotIn("ks-", output)
 
 
 class OutputTemplateTests(unittest.TestCase):

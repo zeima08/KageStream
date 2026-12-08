@@ -1,5 +1,4 @@
 import unittest
-from types import SimpleNamespace
 
 import gi
 gi.require_version("Gtk", "3.0")

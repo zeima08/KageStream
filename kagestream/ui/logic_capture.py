@@ -1,69 +1,21 @@
 """Lancement, suivi et arrêt des captures, programmation horaire."""
 
 import os
-import sys
-import re
-import subprocess
-import threading
 import time
-import platform
-import json
-from urllib.parse import unquote, urlparse
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import datetime
 
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 
-from kagestream.constants import (
-    APP_TITLE,
-    ICON_PATH,
-    DIRECT_STREAM_USER_AGENT,
-    DIRECT_STREAM_HEADERS,
-    MAX_LOG_LINES,
-)
-from kagestream.utils.paths import app_dir, external_app_dir, user_bin_dir, is_frozen, open_folder
-from kagestream.utils.filenames import sanitize_filename
-from kagestream.utils.playlists import parse_playlist_file, playlist_title_from_location
-from kagestream.deps.discovery import (
-    find_tool,
-    find_javascript_runtime,
-    get_tool_version,
-    version_tuple,
-    is_newer_version,
-    get_latest_streamlink_version,
-    get_latest_ytdlp_version,
-    get_streamlink_installed_version,
-    get_ffmpeg_installed_version,
-    get_ytdlp_installed_version,
-)
-from kagestream.deps.installer import (
-    download_ytdlp_binary,
-    download_deno_binary,
-    download_streamlink_appimage,
-    download_ffmpeg_binaries,
-    ytdlp_release_asset,
-)
-from kagestream.media.ytdlp import analyze_url as ytdlp_analyze_url
+from kagestream.utils.paths import open_folder
 from kagestream.media.ytdlp import (
-    analysis_error_message,
-    cookie_retry_candidates,
-    is_bot_check_error,
     is_replay_site_url,
-    replay_site_label,
-    youtube_cookie_args,
-)
-from kagestream.media.process import (
-    escalate_process_stop as escalate_process_stop_impl,
-    wait_file_closed as wait_file_closed_impl,
 )
 from kagestream.media.sources import SourceTools
-from kagestream.download.manager import DownloadManager, DownloadTools
-from kagestream.capture.manager import CaptureManager
-from kagestream.ui.music_page import build_music_page
-from kagestream.ui.downloads_page import build_downloads_page
-from kagestream.ui.captures_page import build_captures_page
+from kagestream.download.manager import DownloadTools
+from kagestream.capture.schedule import next_occurrence, parse_time_of_day
+from kagestream.youtube.files import download_size_bytes
 
 
 
@@ -88,9 +40,9 @@ class CaptureLogicMixin:
             aria2c=self.aria2c,
             javascript_runtime_name=self.javascript_runtime_name,
             javascript_runtime_path=self.javascript_runtime_path,
-            cookies_browser=self.youtube_cookies_browser,
+            cookies_browser=self.youtube_session.cookies_browser,
             log_callback=self.log_text,
-            browser_forcer=self.force_youtube_browser,
+            browser_forcer=self.youtube_session.set_browser,
         )
 
     def schedule_button_clicked(self, button):
@@ -103,8 +55,8 @@ class CaptureLogicMixin:
             )
             return
 
-        start_time = self.parse_time_of_day(self.schedule_start_entry.get_text())
-        end_time = self.parse_time_of_day(self.schedule_end_entry.get_text())
+        start_time = parse_time_of_day(self.schedule_start_entry.get_text())
+        end_time = parse_time_of_day(self.schedule_end_entry.get_text())
 
         if not start_time or not end_time:
             self.show_message(
@@ -115,8 +67,8 @@ class CaptureLogicMixin:
             return
 
         now = datetime.now()
-        start_at = self.next_occurrence(start_time, now)
-        end_at = self.next_occurrence(end_time, start_at)
+        start_at = next_occurrence(start_time, now)
+        end_at = next_occurrence(end_time, start_at)
 
         quality = self.quality.get_active_text() or "best"
         twitch_preference = self.twitch_codec_preference.get_active_id() or "h264"
@@ -199,38 +151,16 @@ class CaptureLogicMixin:
             )
             return
 
-        self.user_stopped = False
-        self.recording_start = time.time()
-        self.youtube_progress = ""
-        self.last_health_report = "Enregistrement en cours."
-        self.set_health("en cours", "surveillance active")
-
         folder = self.current_folder()
-        self.open_folder_button.set_sensitive(False)
-
-        self.set_recording_controls(True)
-        self.set_status("Analyse de la source...")
-
-        if self.stats_timer_id:
-            try:
-                GLib.source_remove(self.stats_timer_id)
-            except Exception:
-                pass
-
-        self.stats_timer_id = GLib.timeout_add(1000, self.update_stats)
-
         config = self.get_youtube_config(source_mode)
-        self.current_ts_file = None
-        self.final_file = folder
-        self.active_backend = "yt-dlp"
-        self.active_source_label = self.source_site_label(url)
-        self.set_status(f"{self.active_source_label} — analyse et préparation...")
+        source_label = self.source_site_label(url)
 
-        threading.Thread(
-            target=self.youtube_worker,
-            args=(url, folder, config),
-            daemon=True
-        ).start()
+        self.set_status(f"{source_label} — analyse et préparation...")
+        self.youtube_download_manager.start_download(
+            url, folder, config, source_label=source_label
+        )
+        # Les contrôles / stats suivent les jobs via le listener du manager.
+        self.refresh_youtube_download_ui()
 
     def start_new_capture(self):
         url = self.url_entry.get_text().strip()
@@ -293,49 +223,83 @@ class CaptureLogicMixin:
             else:
                 widget.hide()
 
-    def update_stats(self):
-        if not self.process and not self.recording_start:
-            self.stats_timer_id = None
-            self._show_transfer_status(False)
-            return False
+    @staticmethod
+    def _youtube_job_size_mb(job):
+        """Taille Mo via ``download_size_bytes`` (final, cible, ou préfixe .fNNN.part)."""
+        return download_size_bytes(job.target_file, job.final_file) / 1024 / 1024
 
-        elapsed = int(time.time() - self.recording_start) if self.recording_start else 0
-        h = elapsed // 3600
-        m = (elapsed % 3600) // 60
-        s = elapsed % 60
+    def refresh_youtube_download_ui(self):
+        """Met à jour stats / santé / boutons d'après YoutubeDownloadManager."""
+        manager = self.youtube_download_manager
+        active = manager.latest_active()
+        latest = active or manager.latest_job()
 
-        size_mb = 0
-        if self.current_ts_file and os.path.exists(self.current_ts_file):
-            size_mb = os.path.getsize(self.current_ts_file) / 1024 / 1024
-
-        self._show_transfer_status(True)
-        if self.active_backend == "yt-dlp":
-            progress = self.youtube_progress or "préparation…"
-            self.stats.set_text(f"{h:02d}:{m:02d}:{s:02d} · {progress}")
+        if active is not None:
+            self._show_transfer_status(True)
+            elapsed = (
+                int(time.time() - active.recording_start)
+                if active.recording_start else 0
+            )
+            h = elapsed // 3600
+            m = (elapsed % 3600) // 60
+            s = elapsed % 60
+            progress = active.progress or "préparation…"
+            n_active = len(manager.active_jobs())
+            prefix = f"{n_active}× " if n_active > 1 else ""
+            size_mb = self._youtube_job_size_mb(active)
+            self.stats.set_text(
+                f"{prefix}{h:02d}:{m:02d}:{s:02d} · {progress} · {size_mb:.1f} Mo"
+            )
+            if active.health:
+                detail = active.last_health_report or ""
+                text = f"Santé : {active.health}"
+                if detail and detail != "Enregistrement en cours.":
+                    text += f" — {detail}"
+                self.health_label.set_text(text)
+            self.stream_health = active.health or self.stream_health
+            self.last_health_report = (
+                active.last_health_report or self.last_health_report
+            )
+            status_progress = active.progress or "préparation…"
+            self.set_status(
+                f"{active.source_label} — téléchargement : {status_progress}"
+            )
+            if hasattr(self, "open_folder_button"):
+                self.open_folder_button.set_sensitive(False)
         else:
-            self.stats.set_text(f"{h:02d}:{m:02d}:{s:02d} · {size_mb:.1f} Mo")
+            self._show_transfer_status(False)
+            if hasattr(self, "open_folder_button"):
+                self.open_folder_button.set_sensitive(True)
+            if latest is not None and latest.health:
+                self.stream_health = latest.health
+                self.last_health_report = (
+                    latest.last_health_report or self.last_health_report
+                )
+            self.set_status("Prêt.")
 
-        if self.process:
-            return True
-
-        self.recording_start = None
-        self.stats_timer_id = None
-        self._show_transfer_status(False)
+        self.refresh_action_buttons()
         return False
 
     def stop_recording(self, button):
-        if not self.process:
+        if not self.youtube_download_manager.has_active():
             return
 
+        n = len(self.youtube_download_manager.active_jobs())
         dialog = Gtk.MessageDialog(
             transient_for=self,
             flags=0,
             message_type=Gtk.MessageType.QUESTION,
             buttons=Gtk.ButtonsType.YES_NO,
-            text="Arrêter l’enregistrement ?"
+            text=(
+                "Arrêter les téléchargements ?"
+                if n > 1
+                else "Arrêter l’enregistrement ?"
+            ),
         )
         dialog.format_secondary_text(
-            "KageStream demandera à yt-dlp de finaliser proprement le fichier déjà téléchargé."
+            "KageStream demandera à yt-dlp de finaliser proprement "
+            "le fichier déjà téléchargé"
+            + (" pour chaque job actif." if n > 1 else ".")
         )
 
         response = dialog.run()
@@ -343,61 +307,20 @@ class CaptureLogicMixin:
 
         if response == Gtk.ResponseType.YES:
             self.log_text("Arrêt demandé par l’utilisateur.")
-            self.perform_stop()
-
-    def perform_stop(self):
-        if not self.process:
-            return
-
-        self.user_stopped = True
-        proc = self.process
-        ts_file = self.current_ts_file
-
-        threading.Thread(
-            target=self._stop_worker,
-            args=(proc, ts_file),
-            daemon=True
-        ).start()
-
-    def _stop_worker(self, proc, ts_file):
-        try:
-            self.escalate_process_stop(proc)
-
-            if ts_file and os.path.exists(ts_file):
-                self.log_text("Vérification de la fermeture du fichier TS...")
-                if self.wait_file_closed(ts_file):
-                    self.log_text("[INFO] Fichier TS fermé correctement.")
-                else:
-                    self.log_text("[INFO] Impossible de confirmer la fermeture complète du fichier TS.")
-        except Exception as e:
-            self.log_text(f"Erreur pendant l’arrêt : {e}")
-
-    def escalate_process_stop(self, proc):
-        escalate_process_stop_impl(proc, log_callback=self.log_text)
-
-    def wait_file_closed(self, path):
-        return wait_file_closed_impl(path)
+            self.youtube_download_manager.cancel_all()
 
     def open_current_folder(self, button):
-        target = self.final_file or self.current_ts_file or self.current_folder()
-        open_folder(target)
-
-    def parse_time_of_day(self, text):
-        text = (text or "").strip()
-        for fmt in ("%H:%M:%S", "%H:%M"):
-            try:
-                return datetime.strptime(text, fmt).time()
-            except ValueError:
-                continue
-        return None
-
-    def next_occurrence(self, time_of_day, reference):
-        candidate = reference.replace(
-            hour=time_of_day.hour,
-            minute=time_of_day.minute,
-            second=time_of_day.second,
-            microsecond=0
+        job = (
+            self.youtube_download_manager.latest_active()
+            or self.youtube_download_manager.latest_job()
         )
-        if candidate <= reference:
-            candidate += timedelta(days=1)
-        return candidate
+        target = self.current_folder()
+        if job is not None:
+            for path in (job.final_file, job.target_file):
+                if path and (os.path.isfile(path) or os.path.isdir(path)):
+                    target = path
+                    break
+            else:
+                if job.folder:
+                    target = job.folder
+        open_folder(target)

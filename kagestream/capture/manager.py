@@ -25,7 +25,6 @@ from kagestream.constants import (
 )
 from kagestream.media.ffprobe import format_timecode
 from kagestream.media.sources import (
-    SourceTools,
     streamlink_can_handle_url,
     streamlink_codec_args,
     streamlink_header_args,
