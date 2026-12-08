@@ -81,6 +81,19 @@ done
 echo "== Signature =="
 codesign --verify --deep --strict --verbose=2 "$APP"
 
+echo "== Streamlink embarqué (--run-streamlink) =="
+streamlink_version="$(gtimeout 120 "$EXE" --run-streamlink --version)" \
+    || fail "« KageStream --run-streamlink --version » a échoué"
+echo "$streamlink_version"
+case "$streamlink_version" in
+    streamlink\ *) ;;
+    *) fail "réponse inattendue de Streamlink : $streamlink_version" ;;
+esac
+# Vérifie aussi que les plugins sont chargés depuis le bundle (sans réseau).
+gtimeout 120 "$EXE" --run-streamlink --can-handle-url "https://www.twitch.tv/kagestream" \
+    || fail "le plugin Twitch du Streamlink embarqué ne reconnaît pas une URL Twitch"
+echo "Plugin Twitch : URL reconnue"
+
 echo "== Auto-test (--self-test) =="
 selftest_ok=0
 for attempt in 1 2; do

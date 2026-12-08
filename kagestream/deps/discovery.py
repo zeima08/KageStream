@@ -1,15 +1,66 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import urllib.request
 
-from kagestream.constants import APP_NAME
-from kagestream.utils.paths import app_dir, user_bin_dir
+from kagestream.constants import APP_NAME, RUN_STREAMLINK_FLAG
+from kagestream.utils.paths import app_dir, is_frozen, user_bin_dir
+
+# Une app lancée depuis le Finder hérite d'un PATH minimal
+# (/usr/bin:/bin:/usr/sbin:/sbin) : les outils Homebrew n'y figurent pas.
+# /opt/homebrew/bin : Apple Silicon ; /usr/local/bin : Homebrew Intel et
+# installations manuelles.
+MACOS_EXTRA_TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+
+
+def embedded_streamlink_launcher():
+    """Lanceur du Streamlink embarqué dans le .app macOS, ou None ailleurs.
+
+    Les appelants exécutent [chemin_streamlink, arguments…] : un petit script
+    dans le dossier d'outils de l'utilisateur relaie donc vers
+    « KageStream --run-streamlink ». Il est réécrit dès que l'app a changé de
+    place (son chemin est inscrit dedans) ; rien n'est ajouté dans le bundle,
+    dont la signature resterait sinon à refaire."""
+    if sys.platform != "darwin" or not is_frozen():
+        return None
+
+    launcher_path = os.path.join(user_bin_dir(), "streamlink")
+    content = (
+        "#!/bin/sh\n"
+        "# Créé par KageStream : Streamlink embarqué dans l'application.\n"
+        f"exec {shlex.quote(sys.executable)} {RUN_STREAMLINK_FLAG} \"$@\"\n"
+    )
+
+    try:
+        with open(launcher_path, encoding="utf-8") as handle:
+            if handle.read() == content:
+                return launcher_path
+    except (OSError, ValueError):
+        pass
+
+    temporary_path = launcher_path + ".download"
+    try:
+        os.makedirs(os.path.dirname(launcher_path), exist_ok=True)
+        with open(temporary_path, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.chmod(temporary_path, 0o755)
+        os.replace(temporary_path, launcher_path)
+    except OSError:
+        return None
+
+    return launcher_path
 
 
 def find_tool(name):
+    if name == "streamlink":
+        launcher = embedded_streamlink_launcher()
+        if launcher:
+            return launcher
+
     for path in [
         os.path.join(user_bin_dir(), name),
         os.path.join(user_bin_dir(), name + ".exe"),
@@ -19,7 +70,16 @@ def find_tool(name):
         if os.path.exists(path):
             return path
 
-    return shutil.which(name)
+    path = shutil.which(name)
+    if path or sys.platform != "darwin":
+        return path
+
+    for directory in MACOS_EXTRA_TOOL_DIRS:
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+
+    return None
 
 
 def find_javascript_runtime():

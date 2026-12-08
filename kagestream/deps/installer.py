@@ -15,8 +15,28 @@ from kagestream.constants import (
     GITHUB_API_BASE,
     YTDLP_RELEASE_BASE,
 )
-from kagestream.deps.discovery import fetch_json, version_tuple
+from kagestream.deps.discovery import (
+    embedded_streamlink_launcher,
+    fetch_json,
+    version_tuple,
+)
 from kagestream.utils.paths import user_bin_dir
+
+# FFmpeg pour macOS Apple Silicon : builds statiques de Martin Riedl
+# (https://ffmpeg.martin-riedl.de/), signés « Developer ID Application:
+# Martin Riedl (KU3N25YGLU) ». La version est figée et ses sommes SHA-256
+# sont inscrites ici (vérifiées à la main contre les fichiers .sha256 publiés)
+# plutôt que lues sur le même serveur que l'archive. Les anciennes versions y
+# restent téléchargeables. Pour mettre à jour : nouveau dossier de
+# /info/history/macos/arm64/release, puis nouvelles sommes.
+FFMPEG_MACOS_ARM64_VERSION = "9.1"
+FFMPEG_MACOS_ARM64_BASE = (
+    "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1"
+)
+FFMPEG_MACOS_ARM64_ARCHIVES = {
+    "ffmpeg": ("ffmpeg.zip", "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"),
+    "ffprobe": ("ffprobe.zip", "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd"),
+}
 
 
 def ytdlp_release_asset():
@@ -407,9 +427,42 @@ def download_streamlink_portable(progress_callback=None, timeout=300):
             pass
 
 
+def embedded_streamlink_macos(progress_callback=None):
+    """macOS : Streamlink est embarqué dans le .app, rien à télécharger.
+
+    On vérifie seulement que le lanceur répond. Hors .app (lancement depuis les
+    sources), Streamlink s'installe avec Homebrew ou pip."""
+    launcher = embedded_streamlink_launcher()
+    if not launcher:
+        raise RuntimeError(
+            "Sous macOS, Streamlink est embarqué dans KageStream.app. Depuis les "
+            "sources, installe-le avec « brew install streamlink » ou "
+            "« pip install streamlink »."
+        )
+
+    if progress_callback:
+        progress_callback("Vérification du Streamlink embarqué…")
+    validation = subprocess.run(
+        [launcher, "--version"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=90
+    )
+    if validation.returncode != 0:
+        raise RuntimeError("Le Streamlink embarqué dans KageStream ne démarre pas.")
+    version = (
+        validation.stdout.strip().splitlines()[0]
+        if validation.stdout.strip() else "Streamlink"
+    )
+    return launcher, f"{version} (embarqué)", "aucun téléchargement (embarqué dans KageStream)"
+
+
 def download_streamlink_appimage(progress_callback=None, timeout=90):
     if sys.platform == "win32":
         return download_streamlink_portable(progress_callback, timeout)
+    if sys.platform == "darwin":
+        return embedded_streamlink_macos(progress_callback)
     if not sys.platform.startswith("linux"):
         raise RuntimeError(
             "L’installation directe de Streamlink est disponible sous Linux et Windows."
@@ -556,7 +609,91 @@ def extract_named_binaries(archive_path, destination_paths):
     return found
 
 
+def download_ffmpeg_macos(progress_callback=None, timeout=120):
+    """Installe FFmpeg et FFprobe (macOS arm64) depuis les builds figés de
+    Martin Riedl : une archive .zip par outil, chacune contenant le seul
+    exécutable à sa racine. Chaque archive est vérifiée par SHA-256 avant
+    extraction ; urllib ne pose pas d'attribut de quarantaine."""
+    machine = platform.machine().lower()
+    if machine not in ("arm64", "aarch64"):
+        raise RuntimeError(
+            "L’installation directe de FFmpeg sous macOS est réservée aux Mac "
+            "Apple Silicon (arm64)."
+        )
+
+    target_dir = user_bin_dir()
+    archive_paths = {
+        name: os.path.join(target_dir, f".{name}.download.zip")
+        for name in FFMPEG_MACOS_ARM64_ARCHIVES
+    }
+    temporary_paths = {
+        name: os.path.join(target_dir, f".{name}.download")
+        for name in FFMPEG_MACOS_ARM64_ARCHIVES
+    }
+    os.makedirs(target_dir, exist_ok=True)
+
+    try:
+        checksums = []
+        versions = {}
+        for name, (asset_name, expected_checksum) in FFMPEG_MACOS_ARM64_ARCHIVES.items():
+            label = "FFmpeg" if name == "ffmpeg" else "FFprobe"
+            checksum = download_verified_file(
+                f"{FFMPEG_MACOS_ARM64_BASE}/{asset_name}",
+                archive_paths[name],
+                expected_checksum,
+                f"{label} {FFMPEG_MACOS_ARM64_VERSION}",
+                progress_callback,
+                timeout
+            )
+            checksums.append(f"{asset_name} {checksum}")
+
+            with zipfile.ZipFile(archive_paths[name]) as archive:
+                member = next(
+                    (
+                        info for info in archive.infolist()
+                        if not info.is_dir() and os.path.basename(info.filename) == name
+                    ),
+                    None
+                )
+                if member is None:
+                    raise RuntimeError(f"{label} est absent de l’archive téléchargée.")
+                with archive.open(member) as source, open(temporary_paths[name], "wb") as target:
+                    shutil.copyfileobj(source, target)
+
+            os.chmod(temporary_paths[name], 0o755)
+            validation = subprocess.run(
+                [temporary_paths[name], "-version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=20
+            )
+            if validation.returncode != 0:
+                raise RuntimeError(f"Le binaire {name} téléchargé ne démarre pas.")
+            versions[name] = (
+                validation.stdout.strip().splitlines()[0]
+                if validation.stdout.strip()
+                else name
+            )
+
+        for name, temporary_path in temporary_paths.items():
+            os.replace(temporary_path, os.path.join(target_dir, name))
+
+        return os.path.join(target_dir, "ffmpeg"), versions["ffmpeg"], ", ".join(checksums)
+
+    finally:
+        for path in list(archive_paths.values()) + list(temporary_paths.values()):
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
+
 def download_ffmpeg_binaries(progress_callback=None, timeout=120):
+    if sys.platform == "darwin":
+        return download_ffmpeg_macos(progress_callback, timeout)
+
     platform_name, extension, binary_suffix = ffmpeg_build_platform()
     is_windows = sys.platform == "win32"
 

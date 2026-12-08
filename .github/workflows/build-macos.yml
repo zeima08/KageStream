@@ -51,6 +51,25 @@ jobs:
           SMOKE_OUT: ${{ runner.temp }}/kagestream-smoke
         run: ./scripts/smoke-test-macos.sh dist/KageStream-macOS-arm64.dmg
 
+      # Téléchargement réel du FFmpeg macOS figé dans le code (URL + SHA-256),
+      # depuis les sources et dans un HOME jetable : prouve que la version
+      # épinglée est toujours en ligne, que les sommes correspondent et que les
+      # binaires démarrent sur macOS. Environ 57 Mo.
+      - name: FFmpeg macOS (téléchargement réel vérifié)
+        env:
+          HOME: ${{ runner.temp }}/ffmpeg-home
+        run: |
+          mkdir -p "$HOME"
+          python3 - <<'PY'
+          from kagestream.deps.installer import download_ffmpeg_binaries
+          path, version, checksum = download_ffmpeg_binaries(print)
+          print("Installé :", path)
+          print("Version  :", version)
+          print("SHA-256  :", checksum)
+          PY
+          "$HOME/Library/Application Support/KageStream/bin/ffprobe" -version | head -n 1
+          codesign -dv "$HOME/Library/Application Support/KageStream/bin/ffmpeg" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+
       - name: Publier le .dmg
         uses: actions/upload-artifact@v4
         with:

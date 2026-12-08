@@ -18,6 +18,10 @@ YTDLP_RELEASE_BASE = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
 DENO_RELEASE_BASE = "https://github.com/denoland/deno/releases/latest/download"
 GITHUB_API_BASE = "https://api.github.com/repos"
 
+# Option interne de l'exécutable macOS : « KageStream --run-streamlink ARGS »
+# exécute la ligne de commande de Streamlink embarquée dans le .app.
+RUN_STREAMLINK_FLAG = "--run-streamlink"
+
 
 # Motifs réellement anormaux dans la sortie de Streamlink/FFmpeg pendant une
 # capture. Les mots isolés « segment », « retry », « error », « pts » ou « dts »

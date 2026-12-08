@@ -347,6 +347,9 @@ class DependenciesLogicMixin:
             "ffmpeg": "FFmpeg + FFprobe — build Linux BtbN référencé par ffmpeg.org",
             "streamlink": "Streamlink — AppImage officielle avec ses dépendances",
         }
+        if sys.platform == "darwin":
+            labels["ffmpeg"] = "FFmpeg + FFprobe — build macOS arm64 de Martin Riedl (version figée)"
+            labels["streamlink"] = "Streamlink — embarqué dans KageStream, rien à télécharger"
         selected_text = "\n".join(f"• {labels[item]}" for item in dependency_ids)
 
         dialog = Gtk.MessageDialog(

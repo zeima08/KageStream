@@ -46,7 +46,13 @@ L’AppImage n’embarque ni FFmpeg ni Streamlink : KageStream les installe lui-
 
 ### Sous macOS (expérimental)
 
-Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est construit par la CI (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Il n'est pas encore joint aux releases. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur. FFmpeg, Streamlink et les autres outils externes ne sont pas encore pris en charge sous macOS.
+Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est construit par la CI (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Il n'est pas encore joint aux releases. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
+
+Outils externes sous macOS :
+
+- **Streamlink** est embarqué dans `KageStream.app` (version figée, lancée par `KageStream --run-streamlink`) : rien à installer.
+- **FFmpeg et FFprobe** s'installent depuis **Outils → Dépendances** : KageStream télécharge une version figée (9.1) des builds statiques arm64 de [Martin Riedl](https://ffmpeg.martin-riedl.de/), signés par leur auteur, et vérifie leur somme SHA-256 avant de les activer.
+- Les outils installés avec Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) sont aussi détectés, même quand l'app est lancée depuis le Finder.
 
 L'application n'est ni signée avec un compte développeur Apple ni notarisée (signature « ad hoc » uniquement) : macOS la bloque au premier lancement. Sous Sequoia, le clic droit → **Ouvrir** ne contourne plus ce blocage. Après avoir copié `KageStream.app` dans Applications :
 
@@ -114,9 +120,9 @@ GTK et PyGObject doivent être fournis par l’AppImage ou le système. KageStre
 | ----------------------------- | ------------------------------------------------ | --------------------------- |
 | yt-dlp                        | Vidéos et lives YouTube                          | Oui                         |
 | Deno, Node.js, QuickJS ou Bun | Résolution des formats YouTube modernes          | Deno : oui                  |
-| FFmpeg                        | Capture directe, assemblage audio/vidéo et remux | Oui — Linux et Windows x86_64/ARM64 |
+| FFmpeg                        | Capture directe, assemblage audio/vidéo et remux | Oui — Linux, Windows x86_64/ARM64 et macOS arm64 |
 | FFprobe                       | Analyse des sources et diagnostic                | Oui avec FFmpeg             |
-| Streamlink                    | Extraction des flux des sites compatibles        | Oui — Linux (AppImage) et Windows (build portable) |
+| Streamlink                    | Extraction des flux des sites compatibles        | Oui — Linux (AppImage), Windows (build portable) ; embarqué dans le .app macOS |
 | aria2c (optionnel)            | Accélère les téléchargements yt-dlp (multi-connexions) | Non — via le gestionnaire de paquets du système |
 
 aria2c n’a pas de binaire autonome officiel pour Linux : installe-le via le gestionnaire de paquets de ta distribution, par exemple `sudo pacman -S aria2` sous Arch, `sudo apt install aria2` sous Debian/Ubuntu ou `sudo dnf install aria2` sous Fedora. KageStream le détecte automatiquement dans le `PATH` une fois installé et l’utilise pour accélérer les téléchargements yt-dlp.
