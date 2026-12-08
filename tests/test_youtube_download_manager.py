@@ -205,7 +205,10 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
 
     @patch("kagestream.youtube.manager.subprocess.Popen")
     def test_parallel_jobs(self, popen):
-        barrier = threading.Barrier(2)
+        # 3 parties : les deux téléchargements ET le test. Les jobs restent
+        # donc actifs tant que le test n'a pas fini ses vérifications (sinon
+        # ils pouvaient se terminer avant active_jobs(), test instable en CI).
+        barrier = threading.Barrier(3)
         state = {"n": 0}
 
         def slow_popen(cmd, **kwargs):
@@ -231,6 +234,7 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
                 time.sleep(0.02)
             self.assertEqual(state["n"], 2)
             self.assertEqual(len(self.manager.active_jobs()), 2)
+            barrier.wait(timeout=2)
             self._wait_done(j1)
             self._wait_done(j2)
         self.assertIn(j1.state, (
