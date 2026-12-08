@@ -1,0 +1,3 @@
+# Dépendances de développement / CI (lint, etc.).
+# Pas nécessaires pour lancer ou builder KageStream.
+ruff>=0.8
