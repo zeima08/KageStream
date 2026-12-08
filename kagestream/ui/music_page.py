@@ -230,7 +230,7 @@ def build_music_page(window):
                 window.javascript_runtime_name,
                 window.javascript_runtime_path,
                 log_callback=window.log_text,
-                cookies_browser=window.youtube_cookies_browser,
+                cookies_browser=window.youtube_session.cookies_browser,
             )
 
             if not album:

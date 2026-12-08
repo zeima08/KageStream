@@ -43,9 +43,9 @@ class CaptureLogicMixin:
             aria2c=self.aria2c,
             javascript_runtime_name=self.javascript_runtime_name,
             javascript_runtime_path=self.javascript_runtime_path,
-            cookies_browser=self.youtube_cookies_browser,
+            cookies_browser=self.youtube_session.cookies_browser,
             log_callback=self.log_text,
-            browser_forcer=self.force_youtube_browser,
+            browser_forcer=self.youtube_session.set_browser,
         )
 
     def schedule_button_clicked(self, button):

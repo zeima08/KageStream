@@ -1,6 +1,5 @@
 """Pages Outils : Dépendances (dont la session YouTube), Diagnostic, Logs."""
 
-
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
@@ -11,13 +10,39 @@ from kagestream.ui.widgets import (
     page_container,
     section,
 )
+from kagestream.youtube_session import YouTubeSession
 
 
+class ToolsPages:
+    """Construit et possède les trois pages Outils du Gtk.Stack.
 
+    Dépendances injectées (pas de fouille dans ``self`` de la fenêtre) :
+    le stack, les callbacks Diagnostic / Mises à jour, et la
+    ``YouTubeSession``. Le journal technique est exposé via ``self.log``.
+    """
 
-class ToolsPageMixin:
-    def build_tools_pages(self):
-        # --- Dépendances -------------------------------------------------
+    def __init__(self, stack, show_update_checker, show_diagnostic, youtube_session: YouTubeSession):
+        self.stack = stack
+        self.show_update_checker = show_update_checker
+        self.show_diagnostic = show_diagnostic
+        self.youtube_session = youtube_session
+
+        self.log = None
+        self.update_button = None
+        self.diagnostic_button = None
+        self._browser_combo = None
+        self._applying_session_to_combo = False
+
+    def build(self):
+        self._build_dependencies_page()
+        self._build_diagnostic_page()
+        self._build_journal_page()
+        self.youtube_session.add_listener(self._on_session_browser_changed)
+        # Aligner le combo sur l'état courant (au cas où la session a déjà
+        # été forcée avant la construction de l'UI).
+        self._apply_combo(self.youtube_session.cookies_browser)
+
+    def _build_dependencies_page(self):
         outer, content = page_container(
             "Dépendances",
             "Contrôle les versions détectées ou installe directement yt-dlp, Deno, "
@@ -37,20 +62,21 @@ class ToolsPageMixin:
         session_label = Gtk.Label(label="_Navigateur", xalign=0)
         session_label.set_use_underline(True)
 
-        self.youtube_browser_combo = Gtk.ComboBoxText()
-        self.youtube_browser_combo.append("none", "Sans cookies (par défaut)")
+        combo = Gtk.ComboBoxText()
+        combo.append("none", "Sans cookies (par défaut)")
         for browser, label in (
             ("firefox", "Firefox"), ("chrome", "Chrome"),
             ("chromium", "Chromium"), ("brave", "Brave"),
             ("edge", "Edge"), ("vivaldi", "Vivaldi"), ("opera", "Opera"),
         ):
-            self.youtube_browser_combo.append(browser, label)
-        self.youtube_browser_combo.set_active_id("none")
-        self.youtube_browser_combo.connect("changed", self.on_youtube_browser_changed)
-        session_label.set_mnemonic_widget(self.youtube_browser_combo)
+            combo.append(browser, label)
+        combo.set_active_id("none")
+        combo.connect("changed", self._on_browser_combo_changed)
+        session_label.set_mnemonic_widget(combo)
+        self._browser_combo = combo
 
         session_row.pack_start(session_label, False, False, 0)
-        session_row.pack_start(self.youtube_browser_combo, False, False, 0)
+        session_row.pack_start(combo, False, False, 0)
         session_card.pack_start(session_row, False, False, 0)
         session_card.pack_start(
             muted_label(
@@ -65,7 +91,7 @@ class ToolsPageMixin:
         content.pack_start(session_card, False, False, 0)
         self.stack.add_titled(outer, "tools_deps", "Dépendances")
 
-        # --- Diagnostic --------------------------------------------------
+    def _build_diagnostic_page(self):
         outer, content = page_container(
             "Diagnostic",
             "Résumé des outils détectés : Streamlink, FFmpeg, FFprobe, yt-dlp et moteur JavaScript.",
@@ -79,7 +105,7 @@ class ToolsPageMixin:
         content.pack_start(diag_card, False, False, 0)
         self.stack.add_titled(outer, "tools_diag", "Diagnostic")
 
-        # --- Journal -----------------------------------------------------
+    def _build_journal_page(self):
         outer, content = page_container(
             "Journal technique",
             "Commandes exécutées et erreurs détaillées. Limité aux 5 000 dernières lignes.",
@@ -98,20 +124,23 @@ class ToolsPageMixin:
         content.pack_start(log_scroll, True, True, 0)
         self.stack.add_titled(outer, "tools_logs", "Journal")
 
-    def on_youtube_browser_changed(self, combo):
+    def _on_browser_combo_changed(self, combo):
+        if self._applying_session_to_combo:
+            return
         browser = combo.get_active_id()
-        self.youtube_cookies_browser = None if browser == "none" else browser
+        self.youtube_session.set_browser(None if browser == "none" else browser)
 
-    def force_youtube_browser(self, browser):
-        """Active les cookies YouTube pour les prochaines commandes yt-dlp.
-        Appelable depuis un thread d'arrière-plan : l'attribut est posé
-        immédiatement, le combo de Outils est mis à jour via idle_add."""
-        self.youtube_cookies_browser = browser or None
+    def _on_session_browser_changed(self, browser):
+        """Écouteur de session : peut arriver hors thread GTK → idle_add."""
+        GLib.idle_add(self._apply_combo, browser)
 
-        def apply_combo():
-            combo = getattr(self, "youtube_browser_combo", None)
-            if combo is not None:
-                combo.set_active_id(browser or "none")
+    def _apply_combo(self, browser):
+        combo = self._browser_combo
+        if combo is None:
             return False
-
-        GLib.idle_add(apply_combo)
+        self._applying_session_to_combo = True
+        try:
+            combo.set_active_id(browser or "none")
+        finally:
+            self._applying_session_to_combo = False
+        return False

@@ -24,18 +24,18 @@ from kagestream.ui.downloads_page import build_downloads_page
 from kagestream.ui.captures_page import build_captures_page
 from kagestream.ui.page_capture import CapturePageMixin
 from kagestream.ui.page_youtube import YoutubePageMixin
-from kagestream.ui.page_tools import ToolsPageMixin
+from kagestream.ui.page_tools import ToolsPages
 from kagestream.ui.page_playlists import PlaylistsPageMixin
 from kagestream.ui.logic_links import LinkLogicMixin
 from kagestream.ui.logic_youtube import YoutubeJobMixin
 from kagestream.ui.logic_capture import CaptureLogicMixin
 from kagestream.ui.logic_dependencies import DependenciesLogicMixin
+from kagestream.youtube_session import YouTubeSession
 
 
 class KageStreamWindow(
     CapturePageMixin,
     YoutubePageMixin,
-    ToolsPageMixin,
     PlaylistsPageMixin,
     LinkLogicMixin,
     YoutubeJobMixin,
@@ -78,7 +78,7 @@ class KageStreamWindow(
         self.ffprobe = None
         self.ytdlp = None
         self.aria2c = None
-        self.youtube_cookies_browser = None
+        self.youtube_session = YouTubeSession()
 
         self.download_manager = DownloadManager(self.download_tools)
         self.capture_manager = CaptureManager(self.capture_tools, self.log_text)
@@ -153,7 +153,15 @@ class KageStreamWindow(
             "downloads",
             "Téléchargements"
         )
-        self.build_tools_pages()
+        self.tools_pages = ToolsPages(
+            self.stack,
+            self.show_update_checker,
+            self.show_diagnostic,
+            self.youtube_session,
+        )
+        self.tools_pages.build()
+        # Alias pour log_text et le reste du code historique.
+        self.log = self.tools_pages.log
 
         self.on_stream_profile_changed(self.stream_profile)
         self.install_shortcuts()

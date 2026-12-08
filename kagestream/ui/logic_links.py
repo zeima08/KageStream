@@ -162,8 +162,8 @@ class LinkLogicMixin:
             self.javascript_runtime_name,
             self.javascript_runtime_path,
             log_callback=self.log_text,
-            cookies_browser=self.youtube_cookies_browser,
-            browser_callback=self.force_youtube_browser,
+            cookies_browser=self.youtube_session.cookies_browser,
+            browser_callback=self.youtube_session.set_browser,
         )
 
     def subtitle_display_name(self, code, tracks):

@@ -53,7 +53,7 @@ class YoutubeJobMixin:
             aria2c=self.aria2c,
             javascript_runtime_name=self.javascript_runtime_name,
             javascript_runtime_path=self.javascript_runtime_path,
-            cookies_browser=self.youtube_cookies_browser,
+            cookies_browser=self.youtube_session.cookies_browser,
             auto_only_codes=self.youtube_auto_only_codes,
         )
 
@@ -162,12 +162,12 @@ class YoutubeJobMixin:
             f"[Cookies] Blocage anti-robot YouTube — relance avec les "
             f"cookies de {browser}."
         )
-        self.force_youtube_browser(browser)
+        self.youtube_session.set_browser(browser)
         return browser
 
     def youtube_worker(self, url, folder, config):
         started_at = time.time()
-        cookies_used = bool(youtube_cookie_args(url, self.youtube_cookies_browser))
+        cookies_used = bool(youtube_cookie_args(url, self.youtube_session.cookies_browser))
         cmd = self.build_ytdlp_command(url, folder, config)
 
         self.log_text("")
