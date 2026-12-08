@@ -6,6 +6,17 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ## [Non publié]
 
+### Ajouté
+
+- **Paquet macOS expérimental** (Apple Silicon, macOS 15 « Sequoia » ou plus récent) : `KageStream.app` construit avec PyInstaller (`kagestream-macos.spec`, mode onedir, identifiant `io.github.zeima08.kagestream`, `LSMinimumSystemVersion` 15.0) puis livré dans un `.dmg` (`KageStream-macOS-arm64.dmg`, avec un raccourci vers Applications). `scripts/build-macos.sh` fabrique l'icône `.icns` à partir de `kagestream.png` (sips + iconutil), prépare le venv avec PyInstaller 6.22.3 et crée le `.dmg` avec `hdiutil` ; le nom du `.dmg` et la version sont paramétrables pour une future release. Rien n'est encore publié dans les releases.
+- **Workflow `Build macOS DMG`** (`.github/workflows/build-macos.yml`, runner `macos-15`) : construit le `.dmg`, puis `scripts/smoke-test-macos.sh` le monte, vérifie la signature (`codesign --verify --deep --strict`), l'architecture, les versions minimales de macOS des bibliothèques, lance `--self-test` puis un démarrage normal qui doit rester en vie 15 secondes, et publie le `.dmg` et des captures d'écran en artefacts. Cette vérification ne remplace pas un essai sur un vrai Mac.
+
+### Modifié
+
+- **Workflow du spike macOS retiré** (`spike-macos.yml` et `scripts/spike_macos_gtk.py`), devenus inutiles : le build macOS réel les remplace.
+
+> macOS reste **expérimental et non testé sur du matériel réel**. L'app est signée « ad hoc » seulement (ni Developer ID ni notarisation) : Gatekeeper la bloque tant que tu ne l'as pas autorisée (voir le README). Les outils externes (FFmpeg, Streamlink…) ne sont pas encore pris en charge sous macOS.
+
 ## [0.9.0] - 2026-12-08
 
 ### Ajouté

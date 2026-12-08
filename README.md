@@ -44,6 +44,23 @@ sha256sum -c SHA256SUMS
 
 L’AppImage n’embarque ni FFmpeg ni Streamlink : KageStream les installe lui-même, avec vérification SHA-256, depuis **Outils → Dépendances** au premier lancement. Une compilation locale de l’AppImage ne peut embarquer ces outils que s’ils sont autonomes sur la machine de build — un binaire lié aux bibliothèques du système serait cassé ailleurs.
 
+### Sous macOS (expérimental)
+
+Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est construit par la CI (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Il n'est pas encore joint aux releases. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur. FFmpeg, Streamlink et les autres outils externes ne sont pas encore pris en charge sous macOS.
+
+L'application n'est ni signée avec un compte développeur Apple ni notarisée (signature « ad hoc » uniquement) : macOS la bloque au premier lancement. Sous Sequoia, le clic droit → **Ouvrir** ne contourne plus ce blocage. Après avoir copié `KageStream.app` dans Applications :
+
+1. Essaie de l'ouvrir une fois (macOS refuse).
+2. Ouvre **Réglages Système → Confidentialité et sécurité**, descends jusqu'au message sur KageStream et clique sur **Ouvrir quand même**.
+
+Ou, depuis un terminal, retire l'attribut de quarantaine :
+
+```bash
+xattr -dr com.apple.quarantine /Applications/KageStream.app
+```
+
+Pour construire le `.dmg` toi-même (Homebrew : `gtk+3`, `pygobject3`, `gobject-introspection`, `adwaita-icon-theme`) : `./scripts/build-macos.sh`. Le résultat est `dist/KageStream-macOS-arm64.dmg`.
+
 ### Avec une AppImage
 
 Rends l’AppImage exécutable puis lance-la :

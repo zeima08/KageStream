@@ -1,9 +1,8 @@
 name: Tests macOS
 
-# macOS n'est pas une plateforme empaquetée par KageStream (aucun .app
-# distribué) : ce workflow vérifie seulement que le code reste portable et que
-# la logique métier passe ses tests. Les tests qui construisent une fenêtre
-# GTK en sont exclus, faute de serveur d'affichage sur les runners.
+# Ce workflow vérifie que le code reste portable sous macOS et que la logique
+# métier passe ses tests. Le .app et le .dmg sont construits et testés par
+# build-macos.yml. Les tests qui construisent une fenêtre GTK sont exclus d'ici.
 
 on:
   push:
