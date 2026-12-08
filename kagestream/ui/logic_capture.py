@@ -1,9 +1,8 @@
 """Lancement, suivi et arrêt des captures, programmation horaire."""
 
-import os
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -13,12 +12,10 @@ from kagestream.utils.paths import open_folder
 from kagestream.media.ytdlp import (
     is_replay_site_url,
 )
-from kagestream.media.process import (
-    escalate_process_stop as escalate_process_stop_impl,
-    wait_file_closed as wait_file_closed_impl,
-)
+from kagestream.media.process import escalate_process_stop
 from kagestream.media.sources import SourceTools
 from kagestream.download.manager import DownloadTools
+from kagestream.capture.schedule import next_occurrence, parse_time_of_day
 
 
 
@@ -58,8 +55,8 @@ class CaptureLogicMixin:
             )
             return
 
-        start_time = self.parse_time_of_day(self.schedule_start_entry.get_text())
-        end_time = self.parse_time_of_day(self.schedule_end_entry.get_text())
+        start_time = parse_time_of_day(self.schedule_start_entry.get_text())
+        end_time = parse_time_of_day(self.schedule_end_entry.get_text())
 
         if not start_time or not end_time:
             self.show_message(
@@ -70,8 +67,8 @@ class CaptureLogicMixin:
             return
 
         now = datetime.now()
-        start_at = self.next_occurrence(start_time, now)
-        end_at = self.next_occurrence(end_time, start_at)
+        start_at = next_occurrence(start_time, now)
+        end_at = next_occurrence(end_time, start_at)
 
         quality = self.quality.get_active_text() or "best"
         twitch_preference = self.twitch_codec_preference.get_active_id() or "h264"
@@ -175,7 +172,6 @@ class CaptureLogicMixin:
         self.stats_timer_id = GLib.timeout_add(1000, self.update_stats)
 
         config = self.get_youtube_config(source_mode)
-        self.current_ts_file = None
         self.final_file = folder
         self.active_backend = "yt-dlp"
         self.active_source_label = self.source_site_label(url)
@@ -259,16 +255,14 @@ class CaptureLogicMixin:
         m = (elapsed % 3600) // 60
         s = elapsed % 60
 
-        size_mb = 0
-        if self.current_ts_file and os.path.exists(self.current_ts_file):
-            size_mb = os.path.getsize(self.current_ts_file) / 1024 / 1024
-
         self._show_transfer_status(True)
         if self.active_backend == "yt-dlp":
             progress = self.youtube_progress or "préparation…"
             self.stats.set_text(f"{h:02d}:{m:02d}:{s:02d} · {progress}")
         else:
-            self.stats.set_text(f"{h:02d}:{m:02d}:{s:02d} · {size_mb:.1f} Mo")
+            # Taille Mo via window.current_ts_file retirée : cet attribut
+            # n'était jamais rempli (les captures suivent job.current_ts_file).
+            self.stats.set_text(f"{h:02d}:{m:02d}:{s:02d}")
 
         if self.process:
             return True
@@ -306,53 +300,21 @@ class CaptureLogicMixin:
 
         self.user_stopped = True
         proc = self.process
-        ts_file = self.current_ts_file
 
         threading.Thread(
             target=self._stop_worker,
-            args=(proc, ts_file),
+            args=(proc,),
             daemon=True
         ).start()
 
-    def _stop_worker(self, proc, ts_file):
+    def _stop_worker(self, proc):
         try:
-            self.escalate_process_stop(proc)
-
-            if ts_file and os.path.exists(ts_file):
-                self.log_text("Vérification de la fermeture du fichier TS...")
-                if self.wait_file_closed(ts_file):
-                    self.log_text("[INFO] Fichier TS fermé correctement.")
-                else:
-                    self.log_text("[INFO] Impossible de confirmer la fermeture complète du fichier TS.")
+            # Plus de wait_file_closed sur window.current_ts_file : jamais rempli
+            # sur le chemin YouTube (les captures gèrent ça via CaptureManager).
+            escalate_process_stop(proc, log_callback=self.log_text)
         except Exception as e:
             self.log_text(f"Erreur pendant l’arrêt : {e}")
 
-    def escalate_process_stop(self, proc):
-        escalate_process_stop_impl(proc, log_callback=self.log_text)
-
-    def wait_file_closed(self, path):
-        return wait_file_closed_impl(path)
-
     def open_current_folder(self, button):
-        target = self.final_file or self.current_ts_file or self.current_folder()
+        target = self.final_file or self.current_folder()
         open_folder(target)
-
-    def parse_time_of_day(self, text):
-        text = (text or "").strip()
-        for fmt in ("%H:%M:%S", "%H:%M"):
-            try:
-                return datetime.strptime(text, fmt).time()
-            except ValueError:
-                continue
-        return None
-
-    def next_occurrence(self, time_of_day, reference):
-        candidate = reference.replace(
-            hour=time_of_day.hour,
-            minute=time_of_day.minute,
-            second=time_of_day.second,
-            microsecond=0
-        )
-        if candidate <= reference:
-            candidate += timedelta(days=1)
-        return candidate

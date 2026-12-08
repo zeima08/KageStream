@@ -55,7 +55,6 @@ class KageStreamWindow(
         self.process = None
         self.user_stopped = False
         self.recording_start = None
-        self.current_ts_file = None
         self.final_file = None
         self.stats_timer_id = None
         self.active_backend = None
