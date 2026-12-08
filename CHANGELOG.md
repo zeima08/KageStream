@@ -26,7 +26,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ### Modifié
 
-- **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`.
+- **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`, avec en plus `python-tzdata` : Windows n'a pas de base de fuseaux horaires système, et sans ce paquet l'exécutable échouait sur `ZoneInfo("Asia/Tokyo")` (horloge de la fenêtre).
 
 - La finalisation d’une capture (vérification du TS, remux, conversion) passe désormais par une file d’attente séquentielle interne : un seul remux/conversion actif à la fois, même si plusieurs captures se terminent en même temps, pour éviter de saturer le CPU. L’enregistrement lui-même reste pleinement parallèle.
 - Les décisions « Vérifier le TS / Remuxer directement », « Continuer le remux / Conserver le TS » et le repli MKV, auparavant des boîtes de dialogue bloquantes, sont maintenant des boutons non bloquants sur la ligne de chaque capture dans l’onglet **Captures** — une capture en attente de décision ne gèle plus le suivi des autres captures en cours.
