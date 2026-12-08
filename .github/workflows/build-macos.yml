@@ -1,0 +1,74 @@
+name: Build macOS DMG
+
+# Construit KageStream.app puis un .dmg (arm64, macOS 15+) et prouve qu'il
+# démarre : l'image est montée sur le runner, l'app est signée (ad hoc),
+# --self-test passe, puis un démarrage normal reste en vie 15 secondes.
+# Voir scripts/build-macos.sh et scripts/smoke-test-macos.sh.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: KageStream macOS arm64 (macOS 15+)
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      # Les mêmes paquets que ceux validés par le spike : GTK 3 et PyGObject
+      # (aucun paquet PyPI officiel), le thème d'icônes Adwaita, et coreutils
+      # pour gtimeout.
+      - name: Installer GTK 3, PyGObject, icônes et coreutils
+        run: |
+          brew install gtk+3 pygobject3 gobject-introspection adwaita-icon-theme coreutils
+          brew list --versions gtk+3 pygobject3 gobject-introspection adwaita-icon-theme
+          echo "python3 = $(command -v python3) ($(python3 --version))"
+
+      - name: Construire KageStream.app et le .dmg
+        run: ./scripts/build-macos.sh
+
+      - name: Vérifier le fichier produit
+        run: |
+          test -f dist/KageStream-macOS-arm64.dmg || {
+            echo "::error::Aucun .dmg produit"
+            ls -la dist || true
+            exit 1
+          }
+          ls -lh dist/KageStream-macOS-arm64.dmg
+          shasum -a 256 dist/KageStream-macOS-arm64.dmg
+
+      - name: Test de fumée du .dmg
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/kagestream-smoke
+        run: ./scripts/smoke-test-macos.sh dist/KageStream-macOS-arm64.dmg
+
+      - name: Publier le .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: KageStream-macOS-arm64
+          path: dist/KageStream-macOS-arm64.dmg
+          if-no-files-found: error
+          retention-days: 30
+          # Déjà compressé (UDZO).
+          compression-level: 0
+
+      # Seule étape tolérante : les captures servent à constater, notamment,
+      # si macOS affiche une boîte de dialogue système au démarrage.
+      - name: Publier les captures d'écran
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: KageStream-macOS-captures
+          path: ${{ runner.temp }}/kagestream-smoke
+          if-no-files-found: warn
+          retention-days: 14
