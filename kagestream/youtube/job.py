@@ -31,9 +31,9 @@ class YoutubeDownloadJob:
     cancel_requested: bool = False
     recording_start: Optional[float] = None
     progress: str = ""
+    # Chemin prévu (before_dl %(filename)s) puis fichier final (after_move).
+    target_file: str = ""
     final_file: str = ""
     health: str = ""
     last_health_report: str = ""
     error: str = ""
-    # Jeton dans le nom de fichier (ks-…) pour une découverte job-scopée.
-    output_token: str = ""

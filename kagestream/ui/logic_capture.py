@@ -222,6 +222,23 @@ class CaptureLogicMixin:
             else:
                 widget.hide()
 
+    @staticmethod
+    def _youtube_job_size_mb(job):
+        """Taille Mo : fichier final, cible before_dl, ou ``.part`` en cours."""
+        candidates = []
+        if job.final_file:
+            candidates.append(job.final_file)
+        if job.target_file:
+            candidates.append(job.target_file)
+            candidates.append(job.target_file + ".part")
+        for path in candidates:
+            if path and os.path.isfile(path):
+                try:
+                    return os.path.getsize(path) / 1024 / 1024
+                except OSError:
+                    continue
+        return 0.0
+
     def refresh_youtube_download_ui(self):
         """Met à jour stats / santé / boutons d'après YoutubeDownloadManager."""
         manager = self.youtube_download_manager
@@ -240,13 +257,7 @@ class CaptureLogicMixin:
             progress = active.progress or "préparation…"
             n_active = len(manager.active_jobs())
             prefix = f"{n_active}× " if n_active > 1 else ""
-            size_mb = 0.0
-            path = active.final_file
-            if path and os.path.isfile(path):
-                try:
-                    size_mb = os.path.getsize(path) / 1024 / 1024
-                except OSError:
-                    size_mb = 0.0
+            size_mb = self._youtube_job_size_mb(active)
             self.stats.set_text(
                 f"{prefix}{h:02d}:{m:02d}:{s:02d} · {progress} · {size_mb:.1f} Mo"
             )
@@ -316,10 +327,11 @@ class CaptureLogicMixin:
         )
         target = self.current_folder()
         if job is not None:
-            if job.final_file and (
-                os.path.isfile(job.final_file) or os.path.isdir(job.final_file)
-            ):
-                target = job.final_file
-            elif job.folder:
-                target = job.folder
+            for path in (job.final_file, job.target_file):
+                if path and (os.path.isfile(path) or os.path.isdir(path)):
+                    target = path
+                    break
+            else:
+                if job.folder:
+                    target = job.folder
         open_folder(target)

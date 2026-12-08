@@ -104,8 +104,9 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
     def _fake_popen_success(self, cmd, **kwargs):
         proc = MagicMock()
         proc.stdout = iter([
+            "KAGESTREAM_TARGET:/tmp/Title [abc123].mkv",
             "[download]  50.0% of 10MiB at 1MiB/s ETA 00:05",
-            "KAGESTREAM_FINAL:/tmp/done.mkv",
+            "KAGESTREAM_FINAL:/tmp/Title [abc123].mkv",
         ])
         proc.wait.return_value = 0
         proc.returncode = 0
@@ -124,10 +125,53 @@ class YoutubeDownloadManagerTests(unittest.TestCase):
         )
         self._wait_done(job)
         self.assertEqual(job.state, YoutubeDownloadState.TERMINE)
-        self.assertEqual(job.final_file, "/tmp/done.mkv")
+        self.assertEqual(job.target_file, "/tmp/Title [abc123].mkv")
+        self.assertEqual(job.final_file, "/tmp/Title [abc123].mkv")
         self.assertTrue(any("50.0%" in line for line in self.logs))
-        self.assertTrue(job.output_token)
-        self.assertTrue(job.config["filename"].startswith("ks-"))
+        # Pas de forçage ks-… : filename vide → template yt-dlp côté commande.
+        self.assertEqual(job.config.get("filename"), "")
+
+    @patch("kagestream.youtube.manager.subprocess.Popen")
+    @patch("kagestream.youtube.manager.os.path.isfile", return_value=True)
+    def test_before_dl_print_sets_target_before_final(self, _isfile, popen):
+        """Le --print before_dl fixe la cible dès le début (Mo / .part)."""
+        saw_target = threading.Event()
+
+        def popen_with_pause(cmd, **kwargs):
+            proc = MagicMock()
+            lines = [
+                "KAGESTREAM_TARGET:/tmp/Video [id1].mkv",
+                "[download]  10.0% of 5MiB at 1MiB/s ETA 00:04",
+                "KAGESTREAM_FINAL:/tmp/Video [id1].mkv",
+            ]
+
+            def gen():
+                for line in lines:
+                    if line.startswith("KAGESTREAM_TARGET:"):
+                        # Laisser le test observer target_file avant la suite.
+                        yield line
+                        self.assertTrue(saw_target.wait(timeout=2))
+                    else:
+                        yield line
+
+            proc.stdout = gen()
+            proc.wait.return_value = 0
+            proc.returncode = 0
+            proc.poll.return_value = 0
+            return proc
+
+        popen.side_effect = popen_with_pause
+        job = self.manager.start_download(
+            "https://youtu.be/early", "/tmp", dict(CONFIG)
+        )
+        deadline = time.time() + 2
+        while not job.target_file and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(job.target_file, "/tmp/Video [id1].mkv")
+        self.assertEqual(job.final_file, "/tmp/Video [id1].mkv")
+        saw_target.set()
+        self._wait_done(job)
+        self.assertEqual(job.state, YoutubeDownloadState.TERMINE)
 
     @patch("kagestream.youtube.manager.subprocess.Popen")
     def test_parallel_jobs(self, popen):

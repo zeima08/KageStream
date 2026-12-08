@@ -23,6 +23,7 @@ from kagestream.media.process import escalate_process_stop, escalate_processes_s
 from kagestream.media.ytdlp import (
     cookie_retry_candidates,
     extract_final_path,
+    extract_target_path,
     is_bot_check_error,
     parse_download_progress,
     youtube_cookie_args,
@@ -121,32 +122,27 @@ class YoutubeDownloadManager:
         for job in self.jobs:
             if job is except_job:
                 continue
-            if job.final_file and os.path.isfile(job.final_file):
-                claimed.add(os.path.normpath(job.final_file))
+            for path in (job.final_file, job.target_file):
+                if path and os.path.isfile(path):
+                    claimed.add(os.path.normpath(path))
         return claimed
 
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
     def start_download(self, url, folder, config, source_label="YouTube"):
-        job_id = str(uuid.uuid4())
         raw = dict(config or {})
-        # Sortie unique si l'utilisateur n'a pas fixé de nom : évite que
-        # find_recent_media_file attribue le fichier d'un job voisin.
-        output_token = ""
-        if not (raw.get("filename") or "").strip():
-            output_token = job_id.replace("-", "")[:10]
-            raw["filename"] = f"ks-{output_token}"
-        label = raw.get("filename") or self._label_from_url(url)
+        # Ne pas forcer de nom ks-… : garder le template titre/id de yt-dlp.
+        # L'identité du fichier vient de ``--print before_dl:…%(filename)s``.
+        label = (raw.get("filename") or "").strip() or self._label_from_url(url)
         job = YoutubeDownloadJob(
-            id=job_id,
+            id=str(uuid.uuid4()),
             url=url,
             folder=folder,
             config=raw,
             source_label=source_label,
             label=label,
-            final_file=folder,
-            output_token=output_token,
+            final_file="",
         )
         with self._lock:
             self.jobs.append(job)
@@ -238,10 +234,23 @@ class YoutubeDownloadManager:
         return host or url or "YouTube"
 
     def _inspect_line(self, job: YoutubeDownloadJob, line: str):
+        target_path = extract_target_path(line)
+        if target_path:
+            job.target_file = target_path
+            # Tant que after_move n'a pas parlé, c'est la meilleure piste
+            # pour la taille Mo (fichier ou ``.part``).
+            if not job.final_file or not os.path.isfile(job.final_file):
+                job.final_file = target_path
+            self._log(job, f"Cible yt-dlp : {target_path}")
+            self._notify()
+            return
+
         final_path = extract_final_path(line)
         if final_path:
             job.final_file = final_path
+            job.target_file = job.target_file or final_path
             self._log(job, f"Fichier final détecté : {final_path}")
+            self._notify()
             return
 
         parsed = parse_download_progress(line)
@@ -355,12 +364,13 @@ class YoutubeDownloadManager:
                     self._log(job, " ".join(cmd))
                     returncode, captured = self._run_ytdlp(job, cmd)
 
+            # Dernier recours seulement : le chemin vient normalement de
+            # before_dl / after_move (--print).
             if not job.final_file or not os.path.isfile(job.final_file):
                 detected = find_recent_media_file(
                     job.folder,
                     started_at,
                     exclude_paths=self._claimed_paths(except_job=job),
-                    name_substring=job.output_token or None,
                 )
                 if detected:
                     job.final_file = detected
@@ -386,12 +396,17 @@ class YoutubeDownloadManager:
                             "info",
                         )
                 else:
-                    partial = find_recent_partial_file(
-                        job.folder,
-                        started_at,
-                        exclude_paths=self._claimed_paths(except_job=job),
-                        name_substring=job.output_token or None,
-                    )
+                    partial = ""
+                    if job.target_file:
+                        candidate = job.target_file + ".part"
+                        if os.path.isfile(candidate):
+                            partial = candidate
+                    if not partial:
+                        partial = find_recent_partial_file(
+                            job.folder,
+                            started_at,
+                            exclude_paths=self._claimed_paths(except_job=job),
+                        )
                     message = "Le téléchargement a été arrêté avant sa finalisation."
                     if partial:
                         message += f"\n\nFichier partiel conservé :\n{partial}"

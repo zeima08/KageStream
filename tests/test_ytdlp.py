@@ -8,6 +8,8 @@ from kagestream.media.ytdlp import (
     analysis_error_message,
     analyze_url,
     detect_available_browsers,
+    extract_final_path,
+    extract_target_path,
     is_bot_check_error,
     is_cookie_copy_failure,
     is_replay_site_url,
@@ -65,6 +67,23 @@ class YouTubeSessionTests(unittest.TestCase):
     def test_other_errors_keep_details(self):
         self.assertEqual(analysis_error_message("Video unavailable"), ("Lien non reconnu", "Video unavailable"))
         self.assertEqual(analysis_error_message(None)[0], "Lien non reconnu")
+
+
+class PrintMarkerTests(unittest.TestCase):
+    def test_extract_target_path_before_dl(self):
+        self.assertEqual(
+            extract_target_path("KAGESTREAM_TARGET:/tmp/Title [id].mkv"),
+            "/tmp/Title [id].mkv",
+        )
+        self.assertIsNone(extract_target_path("KAGESTREAM_TARGET:NA"))
+        self.assertIsNone(extract_target_path("noise"))
+
+    def test_extract_final_path_after_move(self):
+        self.assertEqual(
+            extract_final_path("KAGESTREAM_FINAL:/tmp/Title [id].mkv"),
+            "/tmp/Title [id].mkv",
+        )
+        self.assertIsNone(extract_final_path(""))
 
 
 class BotCheckDetectionTests(unittest.TestCase):

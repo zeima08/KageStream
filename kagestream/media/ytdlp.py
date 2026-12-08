@@ -5,6 +5,9 @@ import subprocess
 from urllib.parse import urlparse
 
 KAGESTREAM_FINAL_MARKER = "KAGESTREAM_FINAL:"
+# Chemin prévu (template -o) avant le téléchargement — champ yt-dlp ``filename``
+# à l'étape ``before_dl`` (``filepath`` n'existe qu'après le DL).
+KAGESTREAM_TARGET_MARKER = "KAGESTREAM_TARGET:"
 DOWNLOAD_PROGRESS_RE = re.compile(r"\[download\]\s+([0-9]+(?:\.[0-9]+)?%)\s*(.*)")
 
 # Chemins typiques d'un profil de navigateur, par famille de plateforme.
@@ -241,6 +244,16 @@ def extract_final_path(line):
         return None
     final_path = line.split(KAGESTREAM_FINAL_MARKER, 1)[1].strip()
     return final_path or None
+
+
+def extract_target_path(line):
+    """Chemin de sortie prévu, imprimé via ``--print before_dl:…%(filename)s``."""
+    if KAGESTREAM_TARGET_MARKER not in line:
+        return None
+    target_path = line.split(KAGESTREAM_TARGET_MARKER, 1)[1].strip()
+    if not target_path or target_path == "NA":
+        return None
+    return target_path
 
 
 def parse_download_progress(line):
