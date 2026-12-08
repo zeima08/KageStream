@@ -6,9 +6,32 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ## [Non publié]
 
+## [0.9.0] - 2026-12-08
+
 ### Ajouté
 
-- **Option `--self-test`** (avec `--self-test-report FICHIER`) : vérifie que KageStream démarre vraiment — GTK 3, icône embarquée, fuseaux horaires, fenêtre principale construite, affichée puis fermée — et quitte avec le code 0 ou 1. La CI Windows l'exécute sur le `KageStream.exe` produit, puis le lance normalement et vérifie qu'il reste en vie ; la CI Linux l'exécute aussi sous Xvfb.
+- **Téléchargements YouTube en parallèle** : la page YouTube/Dailymotion n'est plus limitée à un seul téléchargement à la fois. Le nouveau paquet `kagestream/youtube/` (`YoutubeDownloadManager`, `YoutubeDownloadJob`, détection des fichiers) lance chaque téléchargement yt-dlp dans son propre thread et, hors Windows, dans son propre groupe de processus (`start_new_session`). Le gestionnaire ne dépend plus de la fenêtre GTK : outils, session de cookies, journal et alertes lui sont injectés. L'arrêt d'une série de téléchargements affiche une seule alerte groupée.
+- **Taille en Mo en direct** pendant un téléchargement YouTube, y compris pendant les téléchargements séparés vidéo + audio que yt-dlp fusionne ensuite : les fichiers `Titre [id].fNNN.ext.part` sont additionnés au lieu d'afficher 0,0 Mo jusqu'à la fusion.
+- **Modèle `YouTubeSession`** (`kagestream/youtube_session.py`) : le navigateur choisi pour les cookies YouTube vit dans un objet sans GTK, avec des écouteurs notifiés hors verrou et isolés les uns des autres (une exception dans un écouteur ne bloque pas les autres). `ToolsPages` le reçoit par injection, et l'interface repasse sur le fil GTK avec `GLib.idle_add`.
+- **Module `kagestream/capture/schedule.py`** : lecture des horaires `HH:MM` / `HH:MM:SS` et calcul de la prochaine occurrence (avec passage de minuit) en fonctions pures, testées sans GTK. Les programmations de capture l'utilisent.
+- **Option `--self-test`** (avec `--self-test-report FICHIER`) : vérifie que KageStream démarre vraiment — GTK 3, icône embarquée, fuseaux horaires, fenêtre principale construite, affichée puis fermée — et quitte avec le code 0 ou 1. Le rapport peut être écrit dans un fichier, car l'exécutable Windows n'a pas de console.
+- **Intégration continue** : Ruff (`ruff check kagestream --select F401`, installé dans un venv) bloque désormais les imports inutilisés dans le workflow Linux, qui exécute aussi `--self-test` sous Xvfb. Le workflow macOS couvre en plus `schedule`, `YouTubeSession` et le gestionnaire de téléchargements YouTube. Le build Windows lance l'exécutable produit sur le runner (`scripts/smoke-test-windows.ps1`) : `--self-test`, puis un démarrage normal qui doit rester en vie 15 secondes. Ce test est aussi exécuté par le workflow de release. Il ne remplace pas un essai à la main sur un vrai PC Windows : il ne clique pas dans l'interface.
+
+### Modifié
+
+- **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`, avec en plus `python-tzdata`. Le script `build-windows.bat` n'est plus « non vérifié » : la CI le fait tourner sur un runner Windows, construit `KageStream.exe` puis le démarre.
+- **Chemin du fichier téléchargé fiable** : le chemin prévu est lu avant le téléchargement grâce à `--print before_dl:KAGESTREAM_TARGET:%(filename)s`, puis le chemin final après déplacement. Le nom du fichier garde le titre de la vidéo (template yt-dlp) ; la recherche dans le dossier ne sert plus que de dernier recours et ne s'attribue pas les fichiers d'un autre téléchargement.
+- **Plus de 400 imports inutilisés retirés** (environ 446 lignes) dans `kagestream/`, sans changement de comportement.
+
+### Corrigé
+
+- **Annuler un téléchargement YouTube avant le lancement de yt-dlp** ne démarre plus le processus : l'annulation et le lancement sont maintenant arbitrés sous le même verrou.
+- **Choix du navigateur de cookies** : la liste déroulante relit la session au lieu d'appliquer une valeur périmée, quand des mises à jour arrivent dans le désordre via `GLib.idle_add`.
+- **Horloge de Tokyo dans l'exécutable Windows** : sans base de fuseaux horaires (Windows n'en a pas), `ZoneInfo("Asia/Tokyo")` échouait ; le paquet `python-tzdata` est maintenant embarqué.
+
+## [0.8.0] - 2026-11-15
+
+### Ajouté
 
 - Choix facultatif du navigateur dans **Outils → Dépendances → Session YouTube** pour transmettre ses cookies à yt-dlp lors de l’analyse et du téléchargement des vidéos, lives, playlists et pistes YouTube Music.
 - **Forçage automatique des cookies YouTube** : quand yt-dlp est bloqué par « Sign in to confirm you're not a bot », KageStream détecte le blocage dans sa sortie, cherche un navigateur dont le profil existe sur la machine (Firefox, Chrome, Edge, Chromium, Brave, Vivaldi, Opera) et relance automatiquement l’analyse ou le téléchargement avec ses cookies — même si aucune session n’a été sélectionnée dans Outils. Le navigateur retenu devient la session active (visible dans **Session YouTube**). Si le navigateur choisi manuellement ne peut pas être lu (profil verrouillé, trousseau de clés indisponible), la relance essaie un autre navigateur détecté.
@@ -25,8 +48,6 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - `appimagetool` est épinglé à la version 1.9.1 avec son empreinte SHA-256 dans `build-linux.sh`, vérifiée à chaque exécution — y compris si le fichier est déjà présent en cache.
 
 ### Modifié
-
-- **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`, avec en plus `python-tzdata` : Windows n'a pas de base de fuseaux horaires système, et sans ce paquet l'exécutable échouait sur `ZoneInfo("Asia/Tokyo")` (horloge de la fenêtre).
 
 - La finalisation d’une capture (vérification du TS, remux, conversion) passe désormais par une file d’attente séquentielle interne : un seul remux/conversion actif à la fois, même si plusieurs captures se terminent en même temps, pour éviter de saturer le CPU. L’enregistrement lui-même reste pleinement parallèle.
 - Les décisions « Vérifier le TS / Remuxer directement », « Continuer le remux / Conserver le TS » et le repli MKV, auparavant des boîtes de dialogue bloquantes, sont maintenant des boutons non bloquants sur la ligne de chaque capture dans l’onglet **Captures** — une capture en attente de décision ne gèle plus le suivi des autres captures en cours.
