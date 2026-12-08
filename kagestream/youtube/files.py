@@ -42,6 +42,44 @@ def find_recent_media_file(
     return max(candidates)[1] if candidates else ""
 
 
+def download_size_bytes(target_file: str = "", final_file: str = "") -> int:
+    """Taille téléchargée (octets) pour un job yt-dlp.
+
+    Préfère le fichier final/cible s'il existe. Sinon somme tous les fichiers
+    du dossier dont le nom commence par le stem de la cible — nécessaire
+    pendant un merge ``bestvideo+bestaudio`` où yt-dlp écrit
+    ``Title [id].f137.mp4.part`` + ``Title [id].f251.webm.part`` et non
+    ``Title [id].mkv.part``.
+    """
+    for path in (final_file, target_file):
+        if path and os.path.isfile(path):
+            try:
+                return os.path.getsize(path)
+            except OSError:
+                continue
+
+    anchor = target_file or final_file
+    if not anchor:
+        return 0
+    folder = os.path.dirname(anchor) or "."
+    stem, _ext = os.path.splitext(os.path.basename(anchor))
+    if not stem:
+        return 0
+    total = 0
+    try:
+        for entry in os.scandir(folder):
+            if not entry.is_file():
+                continue
+            if entry.name.startswith(stem):
+                try:
+                    total += entry.stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+    return total
+
+
 def find_recent_partial_file(
     folder: str,
     started_at: float,

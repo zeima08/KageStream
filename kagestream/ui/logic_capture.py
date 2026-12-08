@@ -15,6 +15,7 @@ from kagestream.media.ytdlp import (
 from kagestream.media.sources import SourceTools
 from kagestream.download.manager import DownloadTools
 from kagestream.capture.schedule import next_occurrence, parse_time_of_day
+from kagestream.youtube.files import download_size_bytes
 
 
 
@@ -224,20 +225,8 @@ class CaptureLogicMixin:
 
     @staticmethod
     def _youtube_job_size_mb(job):
-        """Taille Mo : fichier final, cible before_dl, ou ``.part`` en cours."""
-        candidates = []
-        if job.final_file:
-            candidates.append(job.final_file)
-        if job.target_file:
-            candidates.append(job.target_file)
-            candidates.append(job.target_file + ".part")
-        for path in candidates:
-            if path and os.path.isfile(path):
-                try:
-                    return os.path.getsize(path) / 1024 / 1024
-                except OSError:
-                    continue
-        return 0.0
+        """Taille Mo via ``download_size_bytes`` (final, cible, ou préfixe .fNNN.part)."""
+        return download_size_bytes(job.target_file, job.final_file) / 1024 / 1024
 
     def refresh_youtube_download_ui(self):
         """Met à jour stats / santé / boutons d'après YoutubeDownloadManager."""

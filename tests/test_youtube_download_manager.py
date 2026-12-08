@@ -10,7 +10,11 @@ from unittest.mock import MagicMock, patch
 from gi.repository import GLib
 
 from kagestream.media.ytdlp_command import YtdlpTools
-from kagestream.youtube.files import find_recent_media_file, find_recent_partial_file
+from kagestream.youtube.files import (
+    download_size_bytes,
+    find_recent_media_file,
+    find_recent_partial_file,
+)
 from kagestream.youtube.job import YoutubeDownloadState
 from kagestream.youtube.manager import YoutubeDownloadManager
 from kagestream.youtube_session import YouTubeSession
@@ -73,6 +77,32 @@ class FindRecentFilesTests(unittest.TestCase):
                 ),
                 b,
             )
+
+    def test_download_size_sums_format_parts(self):
+        """bestvideo+bestaudio : .fNNN.ext.part, pas target.mkv.part."""
+        with tempfile.TemporaryDirectory() as folder:
+            stem = "Title [vid]"
+            target = os.path.join(folder, stem + ".mkv")
+            video = os.path.join(folder, stem + ".f137.mp4.part")
+            audio = os.path.join(folder, stem + ".f251.webm.part")
+            with open(video, "wb") as handle:
+                handle.write(b"v" * 1000)
+            with open(audio, "wb") as handle:
+                handle.write(b"a" * 400)
+            # target.mkv.part n'existe pas — l'ancienne heuristique donnait 0.
+            self.assertFalse(os.path.isfile(target + ".part"))
+            self.assertEqual(download_size_bytes(target, ""), 1400)
+
+    def test_download_size_prefers_final_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            stem = "Done [id]"
+            final = os.path.join(folder, stem + ".mkv")
+            part = os.path.join(folder, stem + ".f399.mp4.part")
+            with open(final, "wb") as handle:
+                handle.write(b"f" * 500)
+            with open(part, "wb") as handle:
+                handle.write(b"p" * 9000)
+            self.assertEqual(download_size_bytes(final, final), 500)
 
 
 class YoutubeDownloadManagerTests(unittest.TestCase):
