@@ -32,9 +32,10 @@ class ToolsPages:
         self.diagnostic_button = None
         self._browser_combo = None
         self._applying_session_to_combo = False
-        self.build()
+        self._build()
 
-    def build(self):
+    def _build(self):
+        """Construit les pages une fois (appelé depuis ``__init__`` uniquement)."""
         self._build_dependencies_page()
         self._build_diagnostic_page()
         self._build_journal_page()

@@ -65,6 +65,8 @@ class YouTubeSession:
             try:
                 listener(normalized)
             except Exception:
+                # stderr via logging pour l'instant ; le journal UI injecté
+                # remplacera ça (ROADMAP — extraction du journal technique).
                 _log.exception(
                     "Écouteur YouTubeSession en échec (browser=%r) — "
                     "les autres écouteurs et le thread appelant continuent",
