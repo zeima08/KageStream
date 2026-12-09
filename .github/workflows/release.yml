@@ -1,8 +1,14 @@
 name: Release
 
 # Déclenché par un tag de version : « git tag v0.8.0 && git push --tags ».
-# Construit l'AppImage Linux et l'exécutable Windows, vérifie leurs sommes et
-# les attache à une release téléchargeable sans compte GitHub.
+# Construit l'AppImage Linux, l'exécutable Windows et le .dmg macOS (Apple
+# Silicon, macOS 15+), vérifie leurs sommes et les attache à une release
+# téléchargeable sans compte GitHub.
+#
+# Les runners macOS sont parfois rares : si le job « DMG macOS » reste en file
+# puis est annulé, relancer les jobs en échec depuis l'onglet Actions (« Re-run
+# failed jobs ») suffit, la release n'est publiée qu'une fois les trois
+# paquets construits.
 on:
   push:
     tags: ["v*"]
@@ -139,9 +145,70 @@ jobs:
           path: KageStream-*-Windows-x86_64.zip
           if-no-files-found: error
 
+  macos:
+    name: DMG macOS (arm64)
+    runs-on: macos-15
+    # Compté à partir du démarrage du job, pas de l'attente d'un runner.
+    timeout-minutes: 60
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer GTK 3, PyGObject, icônes et coreutils
+        run: |
+          brew install gtk+3 pygobject3 gobject-introspection adwaita-icon-theme coreutils
+          brew list --versions gtk+3 pygobject3 gobject-introspection adwaita-icon-theme
+          echo "python3 = $(command -v python3) ($(python3 --version))"
+
+      # La version de l'app vient du tag (v0.10.0 -> 0.10.0) et le nom du .dmg
+      # suit celui des autres paquets : KageStream-<tag>-macOS-arm64.dmg.
+      - name: Construire KageStream.app et le .dmg
+        run: |
+          export KAGESTREAM_VERSION="${GITHUB_REF_NAME#v}"
+          export DMG_NAME="KageStream-${GITHUB_REF_NAME}-macOS-arm64.dmg"
+          echo "DMG_NAME=$DMG_NAME" >> "$GITHUB_ENV"
+          ./scripts/build-macos.sh
+
+      - name: Vérifier et afficher la somme
+        run: |
+          test -f "dist/$DMG_NAME" || {
+            echo "::error::Aucun .dmg produit"
+            ls -la dist || true
+            exit 1
+          }
+          ls -lh "dist/$DMG_NAME"
+          shasum -a 256 "dist/$DMG_NAME"
+
+      - name: Test de fumée du .dmg
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/kagestream-smoke
+        run: ./scripts/smoke-test-macos.sh "dist/$DMG_NAME"
+
+      - name: Publier l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/KageStream-*-macOS-arm64.dmg
+          if-no-files-found: error
+          # Déjà compressé (UDZO).
+          compression-level: 0
+
+      # Seulement en cas d'échec : le job « release » télécharge tous les
+      # artefacts, les captures n'ont rien à faire dans la release.
+      - name: Publier les captures d'écran
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-captures
+          path: ${{ runner.temp }}/kagestream-smoke
+          if-no-files-found: warn
+          retention-days: 14
+
   release:
     name: Publier la release
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
 
     steps:

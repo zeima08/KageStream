@@ -28,6 +28,7 @@ from kagestream.deps.installer import (
     download_ytdlp_binary,
     download_deno_binary,
     download_streamlink_appimage,
+    streamlink_install_button_label,
     download_ffmpeg_binaries,
     ytdlp_release_asset,
 )
@@ -152,11 +153,7 @@ class DependenciesLogicMixin:
         install_grid.attach(ffmpeg_install_button, 0, 2, 1, 1)
 
         streamlink_install_button = Gtk.Button(
-            label=(
-                "Mettre à jour l’AppImage Streamlink"
-                if self.streamlink
-                else "Installer l’AppImage Streamlink"
-            )
+            label=streamlink_install_button_label(bool(self.streamlink))
         )
         streamlink_install_button.set_sensitive(not self.dependency_installing)
         streamlink_install_button.connect("clicked", self.install_dependencies, ["streamlink"])

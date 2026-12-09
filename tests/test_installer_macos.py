@@ -138,5 +138,24 @@ class MacosStreamlinkTests(unittest.TestCase):
                 installer.download_streamlink_appimage()
 
 
+class StreamlinkButtonLabelTests(unittest.TestCase):
+    def test_macos_label_does_not_mention_appimage(self):
+        for installed in (True, False):
+            label = installer.streamlink_install_button_label(installed, "darwin")
+            self.assertNotIn("AppImage", label)
+            self.assertIn("Streamlink embarqué", label)
+
+    def test_linux_and_windows_labels_are_unchanged(self):
+        for platform_name in ("linux", "win32"):
+            self.assertEqual(
+                installer.streamlink_install_button_label(True, platform_name),
+                "Mettre à jour l’AppImage Streamlink",
+            )
+            self.assertEqual(
+                installer.streamlink_install_button_label(False, platform_name),
+                "Installer l’AppImage Streamlink",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

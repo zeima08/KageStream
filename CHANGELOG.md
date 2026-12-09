@@ -6,44 +6,41 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ## [Non publié]
 
+## [0.10.0] - 2026-12-09
+
+> La version 0.9.0 n'a jamais été publiée (release annulée) : ses évolutions sont reprises ici, avec le paquet macOS.
+
 ### Ajouté
 
-- **Paquet macOS expérimental** (Apple Silicon, macOS 15 « Sequoia » ou plus récent) : `KageStream.app` construit avec PyInstaller (`kagestream-macos.spec`, mode onedir, identifiant `io.github.zeima08.kagestream`, `LSMinimumSystemVersion` 15.0) puis livré dans un `.dmg` (`KageStream-macOS-arm64.dmg`, avec un raccourci vers Applications). `scripts/build-macos.sh` fabrique l'icône `.icns` à partir de `kagestream.png` (sips + iconutil), prépare le venv avec PyInstaller 6.22.3 et crée le `.dmg` avec `hdiutil` ; le nom du `.dmg` et la version sont paramétrables pour une future release. Rien n'est encore publié dans les releases.
+- **Paquet macOS expérimental** (Apple Silicon, macOS 15 « Sequoia » ou plus récent) : `KageStream.app` construit avec PyInstaller (`kagestream-macos.spec`, mode onedir, identifiant `io.github.zeima08.kagestream`, `LSMinimumSystemVersion` 15.0) puis livré dans un `.dmg` (`KageStream-macOS-arm64.dmg`, avec un raccourci vers Applications). `scripts/build-macos.sh` fabrique l'icône `.icns` à partir de `kagestream.png` (sips + iconutil), prépare le venv avec PyInstaller 6.22.3 et crée le `.dmg` avec `hdiutil` ; le nom du `.dmg` et la version sont paramétrables pour une future release. Le `.dmg` est maintenant joint aux releases.
 - **Workflow `Build macOS DMG`** (`.github/workflows/build-macos.yml`, runner `macos-15`) : construit le `.dmg`, puis `scripts/smoke-test-macos.sh` le monte, vérifie la signature (`codesign --verify --deep --strict`), l'architecture, les versions minimales de macOS des bibliothèques, lance `--self-test` puis un démarrage normal qui doit rester en vie 15 secondes, et publie le `.dmg` et des captures d'écran en artefacts. Cette vérification ne remplace pas un essai sur un vrai Mac.
-- **Streamlink embarqué dans le .app macOS** : `build-macos.sh` installe Streamlink 8.6.3 (version figée) dans le venv de build, `kagestream-macos.spec` embarque ses modules, ses plugins et ses métadonnées, et la nouvelle option interne `KageStream --run-streamlink …` lance sa ligne de commande (`streamlink_cli.main:main`, son point d'entrée officiel). Comme le reste du code lance un exécutable `streamlink`, KageStream écrit dans son dossier d'outils un petit lanceur `streamlink` qui relaie vers l'app ; il est réécrit si l'app change de place. Le bouton d'installation de Streamlink indique simplement la version embarquée. Le test de fumée vérifie `--run-streamlink --version` et la reconnaissance d'une URL Twitch.
+- **Streamlink embarqué dans le .app macOS** : `build-macos.sh` installe Streamlink 8.6.3 (version figée) dans le venv de build, `kagestream-macos.spec` embarque ses modules, ses plugins et ses métadonnées, et la nouvelle option interne `KageStream --run-streamlink …` lance sa ligne de commande (`streamlink_cli.main:main`, son point d'entrée officiel). Comme le reste du code lance un exécutable `streamlink`, KageStream écrit dans son dossier d'outils un petit lanceur `streamlink` qui relaie vers l'app ; il est réécrit si l'app change de place. Le bouton d'installation de Streamlink sous macOS parle de « Streamlink embarqué » (plus d'AppImage). Le test de fumée vérifie `--run-streamlink --version` et la reconnaissance d'une URL Twitch.
 - **FFmpeg et FFprobe pour macOS arm64** depuis **Outils → Dépendances** : builds statiques de Martin Riedl (ffmpeg.martin-riedl.de, signés Developer ID par leur auteur), version 9.1 figée dans le code avec les sommes SHA-256 des deux archives, vérifiées avant extraction. Le workflow macOS fait ce téléchargement pour de vrai et lance les binaires.
 - **Outils Homebrew détectés sous macOS** : `/opt/homebrew/bin` puis `/usr/local/bin` sont fouillés après les emplacements habituels, car une app lancée depuis le Finder n'a pas ces dossiers dans son `PATH`.
-
-### Modifié
-
-- **`kagestream/main.py` ne charge plus GTK au moment de l'import** : GTK n'est importé que pour ouvrir la fenêtre, si bien que `--run-streamlink` démarre sans interface.
-
-- **Workflow du spike macOS retiré** (`spike-macos.yml` et `scripts/spike_macos_gtk.py`), devenus inutiles : le build macOS réel les remplace.
-
-> macOS reste **expérimental et non testé sur du matériel réel**. L'app est signée « ad hoc » seulement (ni Developer ID ni notarisation) : Gatekeeper la bloque tant que tu ne l'as pas autorisée (voir le README). FFmpeg et Streamlink sous macOS n'ont été vérifiés que sur un runner GitHub.
-
-## [0.9.0] - 2026-12-08
-
-### Ajouté
-
 - **Téléchargements YouTube en parallèle** : la page YouTube/Dailymotion n'est plus limitée à un seul téléchargement à la fois. Le nouveau paquet `kagestream/youtube/` (`YoutubeDownloadManager`, `YoutubeDownloadJob`, détection des fichiers) lance chaque téléchargement yt-dlp dans son propre thread et, hors Windows, dans son propre groupe de processus (`start_new_session`). Le gestionnaire ne dépend plus de la fenêtre GTK : outils, session de cookies, journal et alertes lui sont injectés. L'arrêt d'une série de téléchargements affiche une seule alerte groupée.
 - **Taille en Mo en direct** pendant un téléchargement YouTube, y compris pendant les téléchargements séparés vidéo + audio que yt-dlp fusionne ensuite : les fichiers `Titre [id].fNNN.ext.part` sont additionnés au lieu d'afficher 0,0 Mo jusqu'à la fusion.
 - **Modèle `YouTubeSession`** (`kagestream/youtube_session.py`) : le navigateur choisi pour les cookies YouTube vit dans un objet sans GTK, avec des écouteurs notifiés hors verrou et isolés les uns des autres (une exception dans un écouteur ne bloque pas les autres). `ToolsPages` le reçoit par injection, et l'interface repasse sur le fil GTK avec `GLib.idle_add`.
 - **Module `kagestream/capture/schedule.py`** : lecture des horaires `HH:MM` / `HH:MM:SS` et calcul de la prochaine occurrence (avec passage de minuit) en fonctions pures, testées sans GTK. Les programmations de capture l'utilisent.
 - **Option `--self-test`** (avec `--self-test-report FICHIER`) : vérifie que KageStream démarre vraiment — GTK 3, icône embarquée, fuseaux horaires, fenêtre principale construite, affichée puis fermée — et quitte avec le code 0 ou 1. Le rapport peut être écrit dans un fichier, car l'exécutable Windows n'a pas de console.
 - **Intégration continue** : Ruff (`ruff check kagestream --select F401`, installé dans un venv) bloque désormais les imports inutilisés dans le workflow Linux, qui exécute aussi `--self-test` sous Xvfb. Le workflow macOS couvre en plus `schedule`, `YouTubeSession` et le gestionnaire de téléchargements YouTube. Le build Windows lance l'exécutable produit sur le runner (`scripts/smoke-test-windows.ps1`) : `--self-test`, puis un démarrage normal qui doit rester en vie 15 secondes. Ce test est aussi exécuté par le workflow de release. Il ne remplace pas un essai à la main sur un vrai PC Windows : il ne clique pas dans l'interface.
+- **Release : le `.dmg` macOS est joint aux releases** : `.github/workflows/release.yml` gagne un job `macos` (runner `macos-15`, `scripts/build-macos.sh` puis `scripts/smoke-test-macos.sh`, version tirée du tag) qui produit `KageStream-<tag>-macOS-arm64.dmg`. Le job de publication attend les trois paquets (Linux, Windows, macOS) et inclut le `.dmg` dans `SHA256SUMS`.
 
 ### Modifié
 
 - **Build Windows passé sur MSYS2 UCRT64** : MSYS2 a retiré PyInstaller de l'environnement MINGW64 (`target not found: mingw-w64-x86_64-pyinstaller`), ce qui cassait le build automatique. Le workflow de build, le workflow de release, `build-windows.bat` et le README utilisent maintenant UCRT64 et les paquets `mingw-w64-ucrt-x86_64-*`, avec en plus `python-tzdata`. Le script `build-windows.bat` n'est plus « non vérifié » : la CI le fait tourner sur un runner Windows, construit `KageStream.exe` puis le démarre.
 - **Chemin du fichier téléchargé fiable** : le chemin prévu est lu avant le téléchargement grâce à `--print before_dl:KAGESTREAM_TARGET:%(filename)s`, puis le chemin final après déplacement. Le nom du fichier garde le titre de la vidéo (template yt-dlp) ; la recherche dans le dossier ne sert plus que de dernier recours et ne s'attribue pas les fichiers d'un autre téléchargement.
 - **Plus de 400 imports inutilisés retirés** (environ 446 lignes) dans `kagestream/`, sans changement de comportement.
+- **`kagestream/main.py` ne charge plus GTK au moment de l'import** : GTK n'est importé que pour ouvrir la fenêtre, si bien que `--run-streamlink` démarre sans interface.
+- **Workflow du spike macOS retiré** (`spike-macos.yml` et `scripts/spike_macos_gtk.py`), devenus inutiles : le build macOS réel les remplace.
+
+> macOS reste **expérimental et non testé sur du matériel réel**. L'app est signée « ad hoc » seulement (ni Developer ID ni notarisation) : Gatekeeper la bloque tant que tu ne l'as pas autorisée (voir le README). FFmpeg et Streamlink sous macOS n'ont été vérifiés que sur un runner GitHub.
 
 ### Corrigé
 
 - **Annuler un téléchargement YouTube avant le lancement de yt-dlp** ne démarre plus le processus : l'annulation et le lancement sont maintenant arbitrés sous le même verrou.
 - **Choix du navigateur de cookies** : la liste déroulante relit la session au lieu d'appliquer une valeur périmée, quand des mises à jour arrivent dans le désordre via `GLib.idle_add`.
 - **Horloge de Tokyo dans l'exécutable Windows** : sans base de fuseaux horaires (Windows n'en a pas), `ZoneInfo("Asia/Tokyo")` échouait ; le paquet `python-tzdata` est maintenant embarqué.
+- **Bouton Streamlink sous macOS** : il ne parlait plus d'« AppImage Streamlink » à tort ; le libellé vient de la fonction `streamlink_install_button_label` (testée sans GTK), inchangée sous Linux et Windows.
 
 ## [0.8.0] - 2026-11-15
 
