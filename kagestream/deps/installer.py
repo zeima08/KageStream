@@ -427,6 +427,25 @@ def download_streamlink_portable(progress_callback=None, timeout=300):
             pass
 
 
+def streamlink_install_button_label(installed, platform_name=None):
+    """Libellé du bouton Streamlink de la fenêtre Dépendances.
+
+    Sous macOS, Streamlink est embarqué dans l'app : il n'y a pas d'AppImage.
+    """
+    platform_name = sys.platform if platform_name is None else platform_name
+    if platform_name == "darwin":
+        return (
+            "Vérifier Streamlink embarqué"
+            if installed
+            else "Activer Streamlink embarqué"
+        )
+    return (
+        "Mettre à jour l’AppImage Streamlink"
+        if installed
+        else "Installer l’AppImage Streamlink"
+    )
+
+
 def embedded_streamlink_macos(progress_callback=None):
     """macOS : Streamlink est embarqué dans le .app, rien à télécharger.
 

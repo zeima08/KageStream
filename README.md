@@ -34,9 +34,10 @@ L’interface est organisée autour d’une barre latérale (**Capturer**, **Cap
 
 Les versions publiées se téléchargent depuis la page **Releases** du dépôt, sans compte ni compilation :
 
-- `KageStream-v0.9.0-x86_64.AppImage` pour Linux ;
-- `KageStream-v0.9.0-Windows-x86_64.zip` pour Windows (l’exécutable et Streamlink) ;
-- `SHA256SUMS` avec les sommes des deux fichiers, à vérifier avant usage :
+- `KageStream-v0.10.0-x86_64.AppImage` pour Linux ;
+- `KageStream-v0.10.0-Windows-x86_64.zip` pour Windows (l’exécutable et Streamlink) ;
+- `KageStream-v0.10.0-macOS-arm64.dmg` pour macOS (Apple Silicon, expérimental, voir plus bas) ;
+- `SHA256SUMS` avec les sommes des trois fichiers, à vérifier avant usage :
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -46,7 +47,7 @@ L’AppImage n’embarque ni FFmpeg ni Streamlink : KageStream les installe lui-
 
 ### Sous macOS (expérimental)
 
-Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est construit par la CI (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Il n'est pas encore joint aux releases. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
+Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est joint aux releases (`KageStream-v0.10.0-macOS-arm64.dmg`) ; la CI le construit aussi à chaque changement (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
 
 Outils externes sous macOS :
 
