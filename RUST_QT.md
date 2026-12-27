@@ -126,20 +126,28 @@ git push origin v0.11.0
 ```
 
 Le workflow construit les paquets Python historiques (AppImage Linux, ZIP
-Windows, DMG macOS) et le job `rust-qt` télécharge le runtime Qt, vérifie son
-SHA-1, teste le cœur Rust, construit l’AppImage Rust + Qt et l’archive
-portable, puis les exécute. La release n’est publiée que si tous les jobs
-réussissent. Si un job macOS reste en file puis est annulé, utilise
-« Re-run failed jobs » depuis l’onglet Actions.
+Windows) et le job `rust-qt` télécharge le runtime Qt, vérifie son SHA-1,
+teste le cœur Rust, construit l’AppImage Rust + Qt et l’archive portable, puis
+les exécute. La release est publiée dès que ces jobs Linux, Windows et Rust/Qt
+réussissent : elle n’attend plus de runner macOS.
 
-La release contient notamment :
+Le DMG macOS (Python/GTK) est construit séparément par le workflow manuel
+**Actions → Build macOS DMG → Run workflow**. Renseigne son entrée
+`release_tag` (par exemple `v0.11.0`) pour l’ajouter à une release existante ;
+le job met alors aussi à jour `SHA256SUMS`. Si GitHub ne fournit pas de runner
+macOS, la release Linux/Windows/Rust/Qt reste disponible et le DMG pourra être
+ajouté plus tard en relançant ce workflow.
+
+La release contient donc immédiatement :
 
 - `KageStream-<tag>-x86_64.AppImage` (Python/GTK historique) ;
 - `KageStream-<tag>-Windows-x86_64.zip` (Python/GTK historique) ;
-- `KageStream-<tag>-macOS-arm64.dmg` (Python/GTK historique) ;
 - `KageStream-Rust-Qt-<version>-x86_64.AppImage` ;
 - `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz` ;
 - `SHA256SUMS`.
+
+Le DMG macOS éventuel est ensuite ajouté sous le nom
+`KageStream-<tag>-macOS-arm64.dmg`.
 
 Le script `scripts/get-qt.sh` télécharge et vérifie les modules Qt 6.13.0
 utilisés par la CI, dont Qt Multimedia. Le workflow

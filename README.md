@@ -44,7 +44,7 @@ Les versions publiées se téléchargent depuis la page [**Releases**](https://g
 
 - `KageStream-v0.11.0-x86_64.AppImage` pour Linux (Python/GTK historique) ;
 - `KageStream-v0.11.0-Windows-x86_64.zip` pour Windows (l’exécutable et Streamlink) ;
-- `KageStream-v0.11.0-macOS-arm64.dmg` pour macOS (Apple Silicon, expérimental, voir plus bas) ;
+- `KageStream-v0.11.0-macOS-arm64.dmg` pour macOS, lorsqu’il a été ajouté à la release via le workflow manuel **Build macOS DMG** (Apple Silicon, expérimental, voir plus bas) ;
 - `KageStream-Rust-Qt-0.11.0-x86_64.AppImage` pour Linux (version Rust + Qt) ;
 - `KageStream-Rust-Qt-0.11.0-x86_64-portable.tar.gz` pour Linux sans FUSE (version Rust + Qt) ;
 - `SHA256SUMS` avec les sommes de tous les fichiers, à vérifier avant usage :
@@ -57,7 +57,7 @@ L’AppImage n’embarque ni FFmpeg ni Streamlink : KageStream les installe lui-
 
 ### Sous macOS (expérimental)
 
-Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est joint aux releases (`KageStream-v0.11.0-macOS-arm64.dmg`) ; la CI le construit aussi à chaque changement (workflow **Build macOS DMG**, artefact `KageStream-macOS-arm64`). Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
+Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** peut être joint à une release sous le nom `KageStream-v0.11.0-macOS-arm64.dmg`. Il est construit à la demande depuis **Actions → Build macOS DMG → Run workflow** ; renseigne l’entrée `release_tag` avec le tag de la release pour l’y ajouter (le workflow recalcule aussi `SHA256SUMS`). Si GitHub ne fournit pas de runner macOS, relance ce workflow plus tard : la release Linux/Windows/Rust/Qt n’est pas bloquée pour autant. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
 
 Outils externes sous macOS :
 

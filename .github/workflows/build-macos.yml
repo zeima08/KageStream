@@ -1,15 +1,19 @@
 name: Build macOS DMG
 
-# Construit KageStream.app puis un .dmg (arm64, macOS 15+) et prouve qu'il
-# démarre : l'image est montée sur le runner, l'app est signée (ad hoc),
-# --self-test passe, puis un démarrage normal reste en vie 15 secondes.
+# Workflow manuel : construit KageStream.app puis un .dmg (arm64, macOS 15+)
+# et prouve qu'il démarre : l'image est montée sur le runner, l'app est signée
+# (ad hoc), --self-test passe, puis un démarrage normal reste en vie 15
+# secondes. Avec l'entrée release_tag, le DMG est ensuite ajouté à une release
+# GitHub existante et SHA256SUMS est recalculé.
 # Voir scripts/build-macos.sh et scripts/smoke-test-macos.sh.
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de release où joindre le DMG (ex. v0.11.0). Laisser vide pour seulement construire l'artefact."
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -91,3 +95,42 @@ jobs:
           path: ${{ runner.temp }}/kagestream-smoke
           if-no-files-found: warn
           retention-days: 14
+
+  attach-release:
+    name: Ajouter le DMG à la release
+    if: ${{ inputs.release_tag != '' }}
+    needs: build-macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Récupérer le DMG
+        uses: actions/download-artifact@v4
+        with:
+          name: KageStream-macOS-arm64
+          path: macos
+
+      - name: Ajouter le DMG et mettre à jour SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::La release $RELEASE_TAG est introuvable. Publie d'abord la release, puis relance ce workflow."
+            exit 1
+          fi
+          mkdir -p release-assets
+          gh release download "$RELEASE_TAG" --repo "$REPOSITORY" \
+            --dir release-assets --pattern 'KageStream-*' --clobber
+          DMG_SOURCE=$(find macos -maxdepth 1 -name 'KageStream-macOS-arm64.dmg' -print -quit)
+          if [ -z "$DMG_SOURCE" ]; then
+            echo "::error::Le DMG macOS est absent de l'artefact."
+            exit 1
+          fi
+          DMG_NAME="KageStream-${RELEASE_TAG}-macOS-arm64.dmg"
+          cp "$DMG_SOURCE" "release-assets/$DMG_NAME"
+          (cd release-assets && sha256sum KageStream-* > SHA256SUMS)
+          gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" \
+            "release-assets/$DMG_NAME" release-assets/SHA256SUMS --clobber
