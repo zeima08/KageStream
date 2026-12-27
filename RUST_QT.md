@@ -3,8 +3,7 @@
 La version Rust + Qt couvre désormais les fonctions principales de KageStream
 (capture, téléchargements YouTube et musicaux, listes locales, dépendances,
 journal, aperçu en direct et en-têtes HTTP) et est distribuée sous forme
-d’AppImage/archive portable Linux, de ZIP Windows et de DMG macOS. La version
-Python/GTK reste fournie en parallèle.
+d’AppImage/archive portable Linux, de ZIP Windows et de DMG macOS.
 
 ## Lancer la version Rust + Qt
 
@@ -167,34 +166,29 @@ git push origin main
 git push origin v0.11.0
 ```
 
-Le workflow construit les paquets Python historiques (AppImage Linux, ZIP
-Windows), l’AppImage et l’archive portable Rust/Qt sous Linux, ainsi que le ZIP
-Windows Rust/Qt. Les jobs Rust téléchargent et vérifient le runtime Qt,
-testent le cœur Rust, construisent les paquets puis les exécutent. La release
-est publiée dès que ces jobs Linux, Windows et Rust/Qt réussissent : elle
+Le workflow construit l’AppImage et l’archive portable Rust/Qt sous Linux, ainsi
+que le ZIP Windows Rust/Qt. Les jobs Rust téléchargent et vérifient le runtime
+Qt, testent le cœur Rust, construisent les paquets puis les exécutent. La
+release est publiée dès que ces jobs Linux et Windows réussissent : elle
 n’attend plus de runner macOS.
 
-Une fois la release créée, le workflow **Build macOS DMG** se déclenche
-automatiquement (via `workflow_run`) pour construire les deux DMG macOS
-(Python/GTK et Rust/Qt), les ajouter à la release et mettre à jour
-`SHA256SUMS`. Si GitHub ne fournit pas de runner macOS, la release
-Linux/Windows/Rust/Qt reste disponible : le workflow peut être relancé plus
-tard depuis **Actions → Build macOS DMG → Run workflow**, en renseignant
-`release_tag` (par exemple `v0.11.0`).
+Une fois la release créée, le workflow **Build macOS Rust + Qt** se déclenche
+automatiquement (via `workflow_run`) pour construire le DMG macOS, l’ajouter à
+la release et mettre à jour `SHA256SUMS`. Si GitHub ne fournit pas de runner
+macOS, la release Linux/Windows reste disponible : le workflow peut être
+relancé plus tard depuis **Actions → Build macOS Rust + Qt → Run workflow**, en
+renseignant `release_tag` (par exemple `v0.11.0`).
 
 La release contient donc immédiatement :
 
-- `KageStream-<tag>-x86_64.AppImage` (Python/GTK historique) ;
-- `KageStream-<tag>-Windows-x86_64.zip` (Python/GTK historique) ;
 - `KageStream-Rust-Qt-<version>-x86_64.AppImage` ;
 - `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz` ;
 - `KageStream-Rust-Qt-<version>-Windows-x86_64.zip` ;
 - `SHA256SUMS`.
 
-Les DMG macOS sont ensuite ajoutés :
+Le DMG macOS est ensuite ajouté :
 
-- `KageStream-<tag>-macOS-arm64.dmg` (Python/GTK historique) ;
-- `KageStream-Rust-Qt-<version>-macOS-arm64.dmg` (Rust/Qt).
+- `KageStream-Rust-Qt-<version>-macOS-arm64.dmg`.
 
 Le script `scripts/get-qt.sh` télécharge et vérifie les modules Qt 6.13.0
 utilisés par la CI, dont Qt Multimedia. Le workflow

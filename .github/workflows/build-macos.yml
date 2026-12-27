@@ -1,16 +1,13 @@
-name: Build macOS DMG
+name: Build macOS Rust + Qt
 
-# Construit les deux applications macOS arm64 :
-# - KageStream.app (Python/GTK, macOS 15+) ;
-# - KageStream.app (Rust + Qt, macOS 14.4+).
-# Chaque .dmg est testé (auto-test, démarrage normal), puis les deux sont
-# joints à la release avec mise à jour de SHA256SUMS.
+# Construit KageStream.app (Rust + Qt, macOS 14.4+, arm64), le signe en ad hoc,
+# le teste puis le livre en DMG.
 #
 # Se déclenche automatiquement après une release réussie (workflow_run) pour
-# joindre les DMG à la release et recalculer SHA256SUMS, sans bloquer la release
-# Linux/Windows/Rust/Qt si aucun runner macOS n'est disponible. Le workflow
-# peut aussi être lancé manuellement avec un release_tag.
-# Voir scripts/build-macos.sh et scripts/smoke-test-macos.sh.
+# joindre le DMG à la release et recalculer SHA256SUMS, sans bloquer la release
+# Linux/Windows si aucun runner macOS n'est disponible. Le workflow peut aussi
+# être lancé manuellement avec un release_tag.
+# Voir scripts/build-rust-qt-macos.sh et scripts/get-qt-macos.sh.
 
 on:
   workflow_run:
@@ -27,84 +24,6 @@ permissions:
   contents: read
 
 jobs:
-  build-macos:
-    name: KageStream macOS arm64 (macOS 15+)
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
-    runs-on: macos-15
-    timeout-minutes: 45
-
-    steps:
-      - name: Récupérer les sources
-        uses: actions/checkout@v4
-
-      # Les mêmes paquets que ceux validés par le spike : GTK 3 et PyGObject
-      # (aucun paquet PyPI officiel), le thème d'icônes Adwaita, et coreutils
-      # pour gtimeout.
-      - name: Installer GTK 3, PyGObject, icônes et coreutils
-        run: |
-          brew install gtk+3 pygobject3 gobject-introspection adwaita-icon-theme coreutils
-          brew list --versions gtk+3 pygobject3 gobject-introspection adwaita-icon-theme
-          echo "python3 = $(command -v python3) ($(python3 --version))"
-
-      - name: Construire KageStream.app et le .dmg
-        run: ./scripts/build-macos.sh
-
-      - name: Vérifier le fichier produit
-        run: |
-          test -f dist/KageStream-macOS-arm64.dmg || {
-            echo "::error::Aucun .dmg produit"
-            ls -la dist || true
-            exit 1
-          }
-          ls -lh dist/KageStream-macOS-arm64.dmg
-          shasum -a 256 dist/KageStream-macOS-arm64.dmg
-
-      - name: Test de fumée du .dmg
-        env:
-          SMOKE_OUT: ${{ runner.temp }}/kagestream-smoke
-        run: ./scripts/smoke-test-macos.sh dist/KageStream-macOS-arm64.dmg
-
-      # Téléchargement réel du FFmpeg macOS figé dans le code (URL + SHA-256),
-      # depuis les sources et dans un HOME jetable : prouve que la version
-      # épinglée est toujours en ligne, que les sommes correspondent et que les
-      # binaires démarrent sur macOS. Environ 57 Mo.
-      - name: FFmpeg macOS (téléchargement réel vérifié)
-        env:
-          HOME: ${{ runner.temp }}/ffmpeg-home
-        run: |
-          mkdir -p "$HOME"
-          python3 - <<'PY'
-          from kagestream.deps.installer import download_ffmpeg_binaries
-          path, version, checksum = download_ffmpeg_binaries(print)
-          print("Installé :", path)
-          print("Version  :", version)
-          print("SHA-256  :", checksum)
-          PY
-          "$HOME/Library/Application Support/KageStream/bin/ffprobe" -version | head -n 1
-          codesign -dv "$HOME/Library/Application Support/KageStream/bin/ffmpeg" 2>&1 | grep -E "Authority|TeamIdentifier" || true
-
-      - name: Publier le .dmg
-        uses: actions/upload-artifact@v4
-        with:
-          name: KageStream-macOS-arm64
-          path: dist/KageStream-macOS-arm64.dmg
-          if-no-files-found: error
-          retention-days: 30
-          # Déjà compressé (UDZO).
-          compression-level: 0
-
-      # Seule étape tolérante : les captures servent à constater, notamment,
-      # si macOS affiche une boîte de dialogue système au démarrage.
-      - name: Publier les captures d'écran
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: KageStream-macOS-captures
-          path: ${{ runner.temp }}/kagestream-smoke
-          if-no-files-found: warn
-          retention-days: 14
-
   build-rust-qt-macos:
     name: KageStream Rust + Qt macOS arm64
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
@@ -134,20 +53,14 @@ jobs:
           compression-level: 0
 
   attach-release:
-    name: Ajouter les DMG à la release
+    name: Ajouter le DMG à la release
     if: ${{ github.event_name == 'workflow_run' || inputs.release_tag != '' }}
-    needs: [build-macos, build-rust-qt-macos]
+    needs: build-rust-qt-macos
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Récupérer le DMG Python/GTK
-        uses: actions/download-artifact@v4
-        with:
-          name: KageStream-macOS-arm64
-          path: macos-python
-
       - name: Récupérer le DMG Rust + Qt
         uses: actions/download-artifact@v4
         with:
@@ -181,18 +94,14 @@ jobs:
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$REPOSITORY" \
             --dir release-assets --pattern 'KageStream-*' --clobber
-          PYTHON_DMG=$(find macos-python -maxdepth 1 -name 'KageStream-macOS-arm64.dmg' -print -quit)
           RUST_DMG=$(find macos-rust -maxdepth 1 -name 'KageStream-Rust-Qt-*-macOS-arm64.dmg' -print -quit)
-          if [ -z "$PYTHON_DMG" ] || [ -z "$RUST_DMG" ]; then
-            echo "::error::Un des DMG macOS est absent des artefacts."
+          if [ -z "$RUST_DMG" ]; then
+            echo "::error::Le DMG Rust + Qt est absent de l'artefact."
             exit 1
           fi
-          PYTHON_DMG_NAME="KageStream-${RELEASE_TAG}-macOS-arm64.dmg"
           RUST_DMG_NAME=$(basename "$RUST_DMG")
-          cp "$PYTHON_DMG" "release-assets/$PYTHON_DMG_NAME"
           cp "$RUST_DMG" "release-assets/$RUST_DMG_NAME"
           (cd release-assets && sha256sum KageStream-* > SHA256SUMS)
           gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" \
-            "release-assets/$PYTHON_DMG_NAME" \
             "release-assets/$RUST_DMG_NAME" \
             release-assets/SHA256SUMS --clobber

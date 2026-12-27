@@ -1,4 +1,4 @@
-name: Build Windows EXE
+name: Build Windows Rust + Qt
 
 on:
   push:
@@ -10,80 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  build-windows:
-    name: KageStream Windows x86_64
-    runs-on: windows-latest
-
-    steps:
-      - name: Récupérer les sources
-        uses: actions/checkout@v4
-
-      # UCRT64 : c'est l'environnement documenté dans le README et dans
-      # build-windows.bat — la CI doit tester le même chemin que celui indiqué
-      # aux utilisateurs. MINGW64 ne fournit plus PyInstaller (paquet retiré de
-      # packages.msys2.org) ; UCRT64 est l'environnement recommandé par MSYS2.
-      # Noms pacman vérifiés un par un sur packages.msys2.org (ucrt64).
-      - name: Installer Python, GTK 3, PyGObject et PyInstaller
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-python
-            mingw-w64-ucrt-x86_64-python-gobject
-            mingw-w64-ucrt-x86_64-gtk3
-            mingw-w64-ucrt-x86_64-pyinstaller
-            mingw-w64-ucrt-x86_64-python-tzdata
-
-      - name: Construire KageStream.exe
-        shell: msys2 {0}
-        env:
-          # Chemin CI : MSYS2 fournit déjà Python, PyGObject, GTK et
-          # PyInstaller — pas de venv ni de pip à fabriquer.
-          CI: "1"
-        run: |
-          # MSYS2 convertit les arguments commençant par « / » en chemins
-          # Windows : sans cette neutralisation, « cmd.exe /D /C » arrive
-          # méconnaissable et cmd ne lance jamais le script batch (étape
-          # « réussie » en une seconde, sans exécutable produit).
-          export MSYS2_ARG_CONV_EXCL='*'
-          # Le runner Windows préinstalle un Python sans PyGObject : on force
-          # celui de MSYS2 en tête du PATH.
-          export PATH="/ucrt64/bin:$PATH"
-          # Conversion désactivée juste au-dessus : les options /D et /C
-          # arrivent intactes à cmd.exe.
-          cmd.exe /D /C build-windows.bat
-          # Filet de sécurité : échouer ici, avec le log du script sous les
-          # yeux, plutôt que sur l'étape suivante.
-          test -f dist/KageStream.exe || {
-            echo "::error::build-windows.bat n'a produit aucun exécutable"
-            ls -la dist 2>/dev/null || true
-            exit 1
-          }
-
-      - name: Vérifier le fichier produit
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "dist/KageStream.exe")) {
-            throw "dist/KageStream.exe est introuvable"
-          }
-          Get-Item "dist/KageStream.exe" | Format-List Name, Length, LastWriteTime
-          Get-FileHash "dist/KageStream.exe" -Algorithm SHA256
-
-      # Prouve que l'exécutable démarre, depuis un PowerShell sans MSYS2 dans
-      # le PATH : un build « réussi » dont le .exe ne se lance pas ne compte pas.
-      - name: Test de fumée de KageStream.exe
-        shell: pwsh
-        run: ./scripts/smoke-test-windows.ps1
-
-      - name: Publier l’exécutable
-        uses: actions/upload-artifact@v4
-        with:
-          name: KageStream-Windows-x86_64
-          path: dist/KageStream.exe
-          if-no-files-found: error
-          retention-days: 30
-
   rust-qt-windows:
     name: KageStream Rust + Qt Windows
     runs-on: windows-latest
@@ -99,7 +25,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build-rust-qt-windows.ps1
 
-      - name: Publier l’artefact
+      - name: Publier l'artefact
         uses: actions/upload-artifact@v4
         with:
           name: KageStream-Rust-Qt-Windows

@@ -52,15 +52,6 @@ extract_archive() {
         7z x -y -o"$QT_OUT" "$archive" >/dev/null
     elif command -v 7zz >/dev/null 2>&1; then
         7zz x -y -o"$QT_OUT" "$archive" >/dev/null
-    elif command -v python3 >/dev/null 2>&1 \
-        && python3 -c 'import py7zr' >/dev/null 2>&1; then
-        python3 - "$archive" "$QT_OUT" <<'PY'
-import sys
-import py7zr
-
-with py7zr.SevenZipFile(sys.argv[1]) as archive:
-    archive.extractall(path=sys.argv[2])
-PY
     else
         echo "Erreur : installe bsdtar (libarchive) ou 7z pour extraire les archives Qt." >&2
         exit 1

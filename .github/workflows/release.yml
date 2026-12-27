@@ -1,14 +1,12 @@
 name: Release
 
-# Déclenché par un tag de version : « git tag v0.8.0 && git push --tags ».
-# Construit les paquets Linux (Python et Rust/Qt), Windows (Python et Rust/Qt),
-# vérifie leurs sommes et les attache à une release téléchargeable sans compte
-# GitHub. L'archive portable Rust/Qt sans FUSE est également publiée.
+# Déclenché par un tag de version : « git tag v0.11.0 && git push origin v0.11.0 ».
+# Construit les paquets Rust + Qt Linux et Windows, vérifie leurs sommes et les
+# attache à une release téléchargeable sans compte GitHub.
 #
-# Les DMG macOS (Python/GTK et Rust/Qt) sont construits séparément par le
-# workflow « Build macOS DMG », déclenché après la release. Ils ne bloquent donc
-# pas les releases Linux/Windows/Rust/Qt lorsque GitHub ne fournit pas de
-# runner macOS.
+# Le DMG macOS Rust + Qt est construit séparément par le workflow
+# « Build macOS Rust + Qt », déclenché après la release. Il ne bloque donc pas
+# les releases Linux/Windows lorsque GitHub ne fournit pas de runner macOS.
 on:
   push:
     tags: ["v*"]
@@ -17,134 +15,6 @@ permissions:
   contents: write
 
 jobs:
-  linux:
-    name: AppImage Linux
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Récupérer les sources
-        uses: actions/checkout@v4
-
-      - name: Installer les dépendances de build
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            python3 python3-pip python3-venv python3-gi gir1.2-gtk-3.0 \
-            ffmpeg wget patchelf desktop-file-utils libfuse2
-
-      - name: Construire l'AppImage
-        env:
-          # CI : le script installe lui-même ce qui manque, sans question.
-          CI: "1"
-          # appimagetool est lui-même une AppImage : les runners n'ont pas
-          # FUSE, on l'extrait puis l'exécute.
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: bash build-linux.sh
-
-      - name: Vérifier et renommer avec la version
-        run: |
-          test -f KageStream-x86_64.AppImage || {
-            echo "::error::build-linux.sh n'a produit aucune AppImage"
-            ls -la
-            exit 1
-          }
-          mv KageStream-x86_64.AppImage "KageStream-${GITHUB_REF_NAME}-x86_64.AppImage"
-          ls -lh KageStream-*.AppImage
-          sha256sum KageStream-*.AppImage
-
-      - name: Publier l'artefact
-        uses: actions/upload-artifact@v4
-        with:
-          name: appimage
-          path: KageStream-*-x86_64.AppImage
-          if-no-files-found: error
-
-  windows:
-    name: Exécutable Windows
-    runs-on: windows-latest
-
-    steps:
-      - name: Récupérer les sources
-        uses: actions/checkout@v4
-
-      - name: Installer Python, GTK 3, PyGObject, PyInstaller et pip
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-python
-            mingw-w64-ucrt-x86_64-python-pip
-            mingw-w64-ucrt-x86_64-python-gobject
-            mingw-w64-ucrt-x86_64-gtk3
-            mingw-w64-ucrt-x86_64-pyinstaller
-            mingw-w64-ucrt-x86_64-python-tzdata
-
-      - name: Construire KageStream.exe
-        shell: msys2 {0}
-        env:
-          CI: "1"
-        run: |
-          # MSYS2 convertit les arguments commençant par « / » en chemins :
-          # sans cette neutralisation, cmd ne reçoit pas ses options.
-          export MSYS2_ARG_CONV_EXCL='*'
-          export PATH="/ucrt64/bin:$PATH"
-          cmd.exe /D /C build-windows.bat
-          test -f dist/KageStream.exe || {
-            echo "::error::build-windows.bat n'a produit aucun exécutable"
-            ls -la dist 2>/dev/null || true
-            exit 1
-          }
-
-      - name: Test de fumée de KageStream.exe
-        shell: pwsh
-        run: ./scripts/smoke-test-windows.ps1
-
-      # Il n'existe pas d'installateur Streamlink intégré à KageStream sous
-      # Windows, et l'installer via pip exigerait de compiler cffi, lxml et
-      # pycryptodome (aucune wheel pour le Python MSYS2). On récupère donc le
-      # build portable officiel, dont l'empreinte SHA-256 est publiée.
-      - name: Récupérer Streamlink portable (vérifié)
-        shell: pwsh
-        run: |
-          $release = Invoke-RestMethod "https://api.github.com/repos/streamlink/windows-builds/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -like "*-x86_64.zip" } | Select-Object -First 1
-          if (-not $asset) { throw "Aucune archive Windows portable dans la release Streamlink" }
-
-          $zip = "streamlink-portable.zip"
-          Invoke-WebRequest $asset.browser_download_url -OutFile $zip
-
-          $expected = ($asset.digest -replace '^sha256:', '').ToUpper()
-          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToUpper()
-          if (-not $expected) { throw "La release Streamlink ne publie pas de SHA-256" }
-          if ($actual -ne $expected) {
-            throw "Empreinte Streamlink incorrecte : attendu $expected, obtenu $actual"
-          }
-          Write-Host "Streamlink $($release.tag_name) vérifié : $actual"
-
-          Expand-Archive $zip -DestinationPath streamlink-portable
-          $exe = Get-ChildItem streamlink-portable -Recurse -Filter "streamlink.exe" |
-            Select-Object -First 1
-          if (-not $exe) { throw "streamlink.exe introuvable dans l'archive portable" }
-          New-Item -ItemType Directory -Force -Path "dist/bin" | Out-Null
-          Copy-Item -Recurse -Force "$($exe.Directory.FullName)\*" "dist/bin/"
-          Get-ChildItem "dist/bin" | Select-Object -First 5 Name
-
-      - name: Empaqueter avec Streamlink
-        shell: pwsh
-        run: |
-          $tag = "${{ github.ref_name }}"
-          Compress-Archive -Path dist/* -DestinationPath "KageStream-$tag-Windows-x86_64.zip"
-          Get-Item "KageStream-$tag-Windows-x86_64.zip" | Format-List Name, Length
-          Get-FileHash "KageStream-$tag-Windows-x86_64.zip" -Algorithm SHA256
-
-      - name: Publier l'artefact
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: KageStream-*-Windows-x86_64.zip
-          if-no-files-found: error
-
   rust-qt:
     name: AppImage Rust + Qt
     runs-on: ubuntu-latest
@@ -243,7 +113,7 @@ jobs:
 
   release:
     name: Publier la release
-    needs: [linux, windows, rust-qt, rust-qt-windows]
+    needs: [rust-qt, rust-qt-windows]
     runs-on: ubuntu-latest
 
     steps:

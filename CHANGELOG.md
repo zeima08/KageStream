@@ -8,7 +8,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ### Ajouté
 
-- **Noyau Rust + interface Qt/QML** (en cours de migration) : nouveau binaire `kagestream-rs` (`Cargo.toml`, `src/`) et interface `qml/Main.qml`. Le cœur capture est déjà porté (Streamlink, IPTV/HLS, FFmpeg direct, reconnexion avec fusion des segments, arrêt, santé FFmpeg, remux et conversion) ; le lancement de développement se fait avec `scripts/run-rust-qt.sh`. La version Python/GTK reste la version complète de référence pendant la migration.
+- **Noyau Rust + interface Qt/QML** : nouveau binaire `kagestream-rs` (`Cargo.toml`, `src/`) et interface `qml/Main.qml`. Le cœur capture est porté (Streamlink, IPTV/HLS, FFmpeg direct, reconnexion avec fusion des segments, arrêt, santé FFmpeg, remux et conversion) ; le lancement de développement se fait avec `scripts/run-rust-qt.sh`.
 - **Aperçu de la chaîne pendant l’enregistrement** dans l’interface Rust + Qt : le bouton « Voir la chaîne » lit le fichier TS en cours d’écriture avec Qt Multimedia et revient au direct quand le fichier grandit.
 - **En-têtes HTTP personnalisés** dans la page Capturer : un en-tête `Nom: valeur` par ligne est transmis à Streamlink (`--http-header`) et à FFmpeg (`-headers`), remplace les valeurs par défaut (`User-Agent`, `Accept`) sans tenir compte de la casse et reste masqué dans le journal technique. Twitch conserve son User-Agent par défaut sauf remplacement explicite.
 - **Détection des outils et API locale** (`src/tools.rs`, `src/server.rs`) : chemins Streamlink/FFmpeg/FFprobe surchargeables par `KAGESTREAM_*`, état et journal exposés à QML par une API HTTP liée à `127.0.0.1`.
@@ -27,15 +27,19 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - **Assistant de dépendances au démarrage** : KageStream détecte FFmpeg, FFprobe, Streamlink, yt-dlp, le runtime JavaScript et aria2c, puis propose d’installer les outils manquants en une fois ou un par un. Ajout de l’installation d’aria2 sur Linux (gestionnaire de paquets détecté via `pkexec`), macOS (Homebrew) et Windows (archive officielle), avec remontée d’erreur et commande manuelle lorsque l’installation automatique n’est pas possible.
 - **Détection automatique des sources et en-têtes de secours** : le lien de capture est testé automatiquement à la saisie ; Streamlink est réellement résolu via `--stream-url`, puis FFmpeg direct sert de repli. En cas de refus, KageStream réessaie avec un profil navigateur automatique (User-Agent, `Accept-Language`, Referer et Origin dérivés du domaine), sans écraser les en-têtes personnalisés. Le moteur et les en-têtes retenus sont réutilisés pour l’enregistrement et signalés dans le journal.
 - **Archive portable Linux sans FUSE** : le script de build produit aussi `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz`, qui s’extrait et se lance via `AppRun` sans dépendre de FUSE 2. Utile quand l’AppImage échoue avec `fuse: device not found` ; le mode `APPIMAGE_EXTRACT_AND_RUN=1` reste également documenté.
-- **Publication GitHub des paquets Linux Rust + Qt** : le workflow Release construit et teste l’AppImage Rust + Qt et l’archive portable, puis les joint à la release GitHub avec les paquets Python. Un workflow dédié vérifie `rustfmt`, les tests Rust, Clippy et la compilation Windows x86_64/macOS arm64.
+- **Publication GitHub des paquets Rust + Qt** : le workflow Release construit et teste les paquets Linux et Windows, puis les joint à la release GitHub. Un workflow dédié vérifie `rustfmt`, les tests Rust, Clippy et la compilation Windows x86_64/macOS arm64.
 - **Paquets Rust + Qt Windows et macOS** : nouveau paquet Windows (`KageStream.exe`, runtime Qt/QML et DLL Visual C++ dans un ZIP) et nouveau `KageStream.app` macOS arm64 avec Qt/QML embarqué, signé ad hoc et livré en DMG. Les scripts de téléchargement Qt Windows/macOS vérifient les sommes SHA-1 et les workflows testent les paquets avant publication.
 
 ### Corrigé
 
 - **Démarrage de l’AppImage Rust + Qt** : `libselinux.so.1` et `libpcre2-8.so.0` sont désormais embarquées dans le runtime. Cela corrige l’erreur `qml: error while loading shared libraries: libselinux.so.1: cannot open shared object file` rencontrée sur une distribution sans `libselinux`.
 - **Compilation Rust multiplateforme** : les constantes de signaux et la dépendance `libc` sont désormais limitées à Unix. `cargo check` réussit pour Windows x86_64 et macOS arm64, en plus de Linux.
-- **Releases GitHub et runners macOS** : les DMG macOS (Python/GTK et Rust/Qt) ne bloquent plus la publication de la release. Le workflow **Build macOS DMG** se déclenche automatiquement après une release réussie pour construire les deux DMG, les ajouter et recalculer `SHA256SUMS`. En cas de manque de runner macOS, la release Linux/Windows/Rust/Qt reste disponible et le workflow peut être relancé manuellement avec l’entrée `release_tag`. Il ne se déclenche plus sur `main`/les pull requests.
+- **Releases GitHub et runners macOS** : le DMG macOS Rust/Qt ne bloque plus la publication de la release. Le workflow **Build macOS Rust + Qt** se déclenche automatiquement après une release réussie pour construire le DMG, l’ajouter et recalculer `SHA256SUMS`. En cas de manque de runner macOS, la release Linux/Windows reste disponible et le workflow peut être relancé manuellement avec l’entrée `release_tag`. Il ne se déclenche plus sur `main`/les pull requests.
 - **Extraction Qt en CI** : `scripts/get-qt.sh` utilise désormais `bsdtar` (`libarchive-tools`) en priorité pour préserver les liens symboliques des archives Qt ; `7z` refusait certains liens « dangereux » comme `libQt6DBus.so`.
+
+### Supprimé
+
+- **Application Python/GTK** : le code Python, les tests, les scripts de build PyInstaller, les workflows CI et les paquets Python sont retirés. KageStream est désormais distribué uniquement en Rust + Qt pour Linux, Windows et macOS.
 
 ## [0.10.0] - 2026-12-09
 
