@@ -131,12 +131,12 @@ teste le cœur Rust, construit l’AppImage Rust + Qt et l’archive portable, p
 les exécute. La release est publiée dès que ces jobs Linux, Windows et Rust/Qt
 réussissent : elle n’attend plus de runner macOS.
 
-Le DMG macOS (Python/GTK) est construit séparément par le workflow manuel
-**Actions → Build macOS DMG → Run workflow**. Renseigne son entrée
-`release_tag` (par exemple `v0.11.0`) pour l’ajouter à une release existante ;
-le job met alors aussi à jour `SHA256SUMS`. Si GitHub ne fournit pas de runner
-macOS, la release Linux/Windows/Rust/Qt reste disponible et le DMG pourra être
-ajouté plus tard en relançant ce workflow.
+Une fois la release créée, le workflow **Build macOS DMG** se déclenche
+automatiquement (via `workflow_run`) pour construire le DMG macOS, l’ajouter à
+la release et mettre à jour `SHA256SUMS`. Si GitHub ne fournit pas de runner
+macOS, la release Linux/Windows/Rust/Qt reste disponible : le workflow peut
+être relancé plus tard depuis **Actions → Build macOS DMG → Run workflow**, en
+renseignant `release_tag` (par exemple `v0.11.0`).
 
 La release contient donc immédiatement :
 

@@ -1,13 +1,19 @@
 name: Build macOS DMG
 
-# Workflow manuel : construit KageStream.app puis un .dmg (arm64, macOS 15+)
-# et prouve qu'il démarre : l'image est montée sur le runner, l'app est signée
-# (ad hoc), --self-test passe, puis un démarrage normal reste en vie 15
-# secondes. Avec l'entrée release_tag, le DMG est ensuite ajouté à une release
-# GitHub existante et SHA256SUMS est recalculé.
+# Construit KageStream.app puis un .dmg (arm64, macOS 15+) et prouve qu'il
+# démarre : l'image est montée sur le runner, l'app est signée (ad hoc),
+# --self-test passe, puis un démarrage normal reste en vie 15 secondes.
+#
+# Se déclenche automatiquement après une release réussie (workflow_run) pour
+# joindre le DMG à la release et recalculer SHA256SUMS, sans bloquer la release
+# Linux/Windows/Rust/Qt si aucun runner macOS n'est disponible. Le workflow
+# peut aussi être lancé manuellement avec un release_tag.
 # Voir scripts/build-macos.sh et scripts/smoke-test-macos.sh.
 
 on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -21,6 +27,7 @@ permissions:
 jobs:
   build-macos:
     name: KageStream macOS arm64 (macOS 15+)
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: macos-15
     timeout-minutes: 45
 
@@ -98,7 +105,7 @@ jobs:
 
   attach-release:
     name: Ajouter le DMG à la release
-    if: ${{ inputs.release_tag != '' }}
+    if: ${{ github.event_name == 'workflow_run' || inputs.release_tag != '' }}
     needs: build-macos
     runs-on: ubuntu-latest
     permissions:
@@ -111,10 +118,24 @@ jobs:
           name: KageStream-macOS-arm64
           path: macos
 
+      - name: Déterminer le tag de release
+        id: release-tag
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            tag="${{ github.event.workflow_run.head_branch }}"
+          else
+            tag="${{ inputs.release_tag }}"
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::Tag de release introuvable."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
       - name: Ajouter le DMG et mettre à jour SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ steps.release-tag.outputs.tag }}
           REPOSITORY: ${{ github.repository }}
         run: |
           if ! gh release view "$RELEASE_TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
