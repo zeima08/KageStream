@@ -4,7 +4,7 @@ Toutes les évolutions importantes de KageStream sont répertoriées dans ce fic
 
 Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions historiques 0.1 à 0.5 ne possédaient pas de date connue ; elles sont conservées sans en inventer.
 
-## [Non publié]
+## [0.11.0] - 2026-12-27
 
 ### Ajouté
 
@@ -27,6 +27,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - **Assistant de dépendances au démarrage** : KageStream détecte FFmpeg, FFprobe, Streamlink, yt-dlp, le runtime JavaScript et aria2c, puis propose d’installer les outils manquants en une fois ou un par un. Ajout de l’installation d’aria2 sur Linux (gestionnaire de paquets détecté via `pkexec`), macOS (Homebrew) et Windows (archive officielle), avec remontée d’erreur et commande manuelle lorsque l’installation automatique n’est pas possible.
 - **Détection automatique des sources et en-têtes de secours** : le lien de capture est testé automatiquement à la saisie ; Streamlink est réellement résolu via `--stream-url`, puis FFmpeg direct sert de repli. En cas de refus, KageStream réessaie avec un profil navigateur automatique (User-Agent, `Accept-Language`, Referer et Origin dérivés du domaine), sans écraser les en-têtes personnalisés. Le moteur et les en-têtes retenus sont réutilisés pour l’enregistrement et signalés dans le journal.
 - **Archive portable Linux sans FUSE** : le script de build produit aussi `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz`, qui s’extrait et se lance via `AppRun` sans dépendre de FUSE 2. Utile quand l’AppImage échoue avec `fuse: device not found` ; le mode `APPIMAGE_EXTRACT_AND_RUN=1` reste également documenté.
+- **Publication GitHub des paquets Linux Rust + Qt** : le workflow Release construit et teste l’AppImage Rust + Qt et l’archive portable, puis les joint à la release GitHub avec les paquets Python. Un workflow dédié vérifie `rustfmt`, les tests Rust, Clippy et la compilation Windows x86_64/macOS arm64.
 
 ### Corrigé
 

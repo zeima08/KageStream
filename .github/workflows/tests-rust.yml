@@ -1,0 +1,40 @@
+name: Tests Rust + Qt
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Rust, Clippy et compilation croisée
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer Rust, rustfmt, Clippy et les cibles Windows/macOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: x86_64-pc-windows-gnu, aarch64-apple-darwin
+
+      - name: Vérifier le formatage
+        run: cargo fmt --check
+
+      - name: Tests unitaires
+        run: cargo test --lib
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Compilation Windows
+        run: cargo check --target x86_64-pc-windows-gnu
+
+      - name: Compilation macOS
+        run: cargo check --target aarch64-apple-darwin

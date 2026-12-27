@@ -9,7 +9,8 @@ cd "$ROOT"
 
 APP_NAME="KageStream"
 BIN_NAME="kagestream-rs"
-VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+VERSION="${KAGESTREAM_VERSION:-$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)}"
+VERSION="${VERSION#v}"
 OUT_DIR="${KAGESTREAM_DIST_DIR:-$ROOT/dist/rust-qt}"
 APPDIR="$OUT_DIR/AppDir"
 OUTPUT="$OUT_DIR/KageStream-Rust-Qt-${VERSION}-x86_64.AppImage"
@@ -82,6 +83,9 @@ fi
 copy_host_library() {
     local soname="$1"
     local source=""
+    if [ -e "$APPDIR/usr/qt/runtime-libs/$soname" ]; then
+        return 0
+    fi
     if command -v ldconfig >/dev/null 2>&1; then
         source=$(ldconfig -p 2>/dev/null | awk -v name="$soname" '$1 == name { print $NF; exit }')
     fi
@@ -89,14 +93,20 @@ copy_host_library() {
         source=$(find /usr/lib /lib -name "$soname" 2>/dev/null | head -n 1)
     fi
     if [ -z "$source" ] || [ ! -e "$source" ]; then
-        echo "Avertissement : $soname introuvable sur la machine de build." >&2
-        return 0
+        echo "Erreur : $soname introuvable sur la machine de build. Installe la bibliothèque correspondante ou fournis un runtime Qt qui la contient." >&2
+        exit 1
     fi
     cp -L "$source" "$APPDIR/usr/qt/runtime-libs/$soname"
     echo "  $soname embarqué depuis $source"
 }
 copy_host_library libselinux.so.1
 copy_host_library libpcre2-8.so.0
+copy_host_library libgssapi_krb5.so.2
+copy_host_library libkrb5.so.3
+copy_host_library libk5crypto.so.3
+copy_host_library libkrb5support.so.0
+copy_host_library libkeyutils.so.1
+copy_host_library libcom_err.so.2
 
 cp -a "$QTROOT/plugins" "$APPDIR/usr/qt/plugins"
 cp -a "$QTROOT/qml" "$APPDIR/usr/qt/qml"

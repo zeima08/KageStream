@@ -1,9 +1,10 @@
 name: Release
 
 # Déclenché par un tag de version : « git tag v0.8.0 && git push --tags ».
-# Construit l'AppImage Linux, l'exécutable Windows et le .dmg macOS (Apple
-# Silicon, macOS 15+), vérifie leurs sommes et les attache à une release
-# téléchargeable sans compte GitHub.
+# Construit l'AppImage Linux (Python et Rust/Qt), l'exécutable Windows et le
+# .dmg macOS (Apple Silicon, macOS 15+), vérifie leurs sommes et les attache à
+# une release téléchargeable sans compte GitHub. L'archive portable Rust/Qt
+# sans FUSE est également publiée.
 #
 # Les runners macOS sont parfois rares : si le job « DMG macOS » reste en file
 # puis est annulé, relancer les jobs en échec depuis l'onglet Actions (« Re-run
@@ -206,9 +207,81 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  rust-qt:
+    name: AppImage Rust + Qt
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Installer les outils de build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            p7zip-full curl desktop-file-utils \
+            libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 \
+            libkeyutils1 libcom-err2 libselinux1 libpcre2-8-0
+
+      - name: Récupérer le runtime Qt
+        run: ./scripts/get-qt.sh
+
+      - name: Tester le cœur Rust
+        run: cargo test --lib
+
+      - name: Vérifier la version du tag
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Le tag ${GITHUB_REF_NAME} ne correspond pas à Cargo.toml ($version)."
+            exit 1
+          fi
+
+      - name: Construire l'AppImage et l'archive portable
+        env:
+          KAGESTREAM_VERSION: ${{ github.ref_name }}
+          KAGESTREAM_QT_ROOT: ${{ github.workspace }}/.tools/Qt/6.13.0/gcc_64
+        run: ./scripts/build-rust-appimage.sh
+
+      - name: Vérifier et exécuter les paquets
+        run: |
+          APPIMAGE=$(ls dist/rust-qt/KageStream-Rust-Qt-*-x86_64.AppImage)
+          PORTABLE=$(ls dist/rust-qt/KageStream-Rust-Qt-*-x86_64-portable.tar.gz)
+          ls -lh "$APPIMAGE" "$PORTABLE"
+          sha256sum "$APPIMAGE" "$PORTABLE"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" --self-test
+          set +e
+          QT_QPA_PLATFORM=offscreen timeout 12 \
+            env APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE" \
+            > /tmp/kagestream-rust-qt-smoke.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            cat /tmp/kagestream-rust-qt-smoke.log
+            echo "::error::L'AppImage Rust + Qt ne reste pas active en mode hors écran (statut $status)."
+            exit 1
+          fi
+          if grep -Eq 'TypeError|ReferenceError|Le runtime QML a quitté' \
+            /tmp/kagestream-rust-qt-smoke.log; then
+            cat /tmp/kagestream-rust-qt-smoke.log
+            exit 1
+          fi
+
+      - name: Publier l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-qt
+          path: |
+            dist/rust-qt/KageStream-Rust-Qt-*-x86_64.AppImage
+            dist/rust-qt/KageStream-Rust-Qt-*-x86_64-portable.tar.gz
+          if-no-files-found: error
+
   release:
     name: Publier la release
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, rust-qt]
     runs-on: ubuntu-latest
 
     steps:

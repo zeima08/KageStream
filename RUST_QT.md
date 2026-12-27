@@ -59,6 +59,15 @@ appliqués » lorsque le secours a servi.
 
 ## Construire les paquets Linux
 
+Si le runtime Qt n’est pas déjà présent dans `.tools/Qt`, récupère-le avec :
+
+```sh
+./scripts/get-qt.sh
+```
+
+Le script télécharge les modules Qt 6.13.0 (dont Qt Multimedia), vérifie
+leurs sommes SHA-1 et les extrait dans `.tools/Qt/6.13.0/gcc_64`.
+
 ```sh
 KAGESTREAM_QT_ROOT=/chemin/vers/Qt/6.13.0/gcc_64 ./scripts/build-rust-appimage.sh
 ```
@@ -74,8 +83,12 @@ dist/rust-qt/KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz
 `appimagetool` est téléchargé et vérifié par SHA-256 s’il n’est pas déjà
 disponible.
 
-Le runtime embarque aussi `libselinux.so.1` et `libpcre2-8.so.0`, requises par
-Qt Network/QML et pas toujours présentes sur les distributions minimales.
+Le runtime embarque aussi `libselinux.so.1`, `libpcre2-8.so.0` et la pile
+Kerberos requise par Qt Network (`libgssapi_krb5`, `libkrb5`, `libk5crypto`,
+`libkrb5support`, `libkeyutils`, `libcom_err`), pas toujours présentes sur les
+distributions minimales. Le script échoue explicitement si l’une de ces
+bibliothèques manque sur la machine de build, plutôt que de produire une
+AppImage incomplète.
 
 L’AppImage standard nécessite FUSE 2 pour être montée. Si le lancement échoue
 avec une erreur `fuse: device not found`, deux solutions :
@@ -95,6 +108,43 @@ L’archive portable ne dépend pas de FUSE :
 tar -xzf KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz
 ./KageStream-Rust-Qt-<version>/AppRun
 ```
+
+## Publier une release GitHub
+
+Les releases sont créées automatiquement par le workflow
+`.github/workflows/release.yml` lorsqu’un tag `vX.Y.Z` est poussé.
+
+1. Mets à jour la version dans `Cargo.toml` et le titre de la section
+   correspondante dans `CHANGELOG.md`.
+2. Commite et pousse `main`.
+3. Crée et pousse le tag :
+
+```sh
+git tag -a v0.11.0 -m "KageStream v0.11.0"
+git push origin main
+git push origin v0.11.0
+```
+
+Le workflow construit les paquets Python historiques (AppImage Linux, ZIP
+Windows, DMG macOS) et le job `rust-qt` télécharge le runtime Qt, vérifie son
+SHA-1, teste le cœur Rust, construit l’AppImage Rust + Qt et l’archive
+portable, puis les exécute. La release n’est publiée que si tous les jobs
+réussissent. Si un job macOS reste en file puis est annulé, utilise
+« Re-run failed jobs » depuis l’onglet Actions.
+
+La release contient notamment :
+
+- `KageStream-<tag>-x86_64.AppImage` (Python/GTK historique) ;
+- `KageStream-<tag>-Windows-x86_64.zip` (Python/GTK historique) ;
+- `KageStream-<tag>-macOS-arm64.dmg` (Python/GTK historique) ;
+- `KageStream-Rust-Qt-<version>-x86_64.AppImage` ;
+- `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz` ;
+- `SHA256SUMS`.
+
+Le script `scripts/get-qt.sh` télécharge et vérifie les modules Qt 6.13.0
+utilisés par la CI, dont Qt Multimedia. Le workflow
+`.github/workflows/tests-rust.yml` vérifie en parallèle le formatage, les tests
+Rust, Clippy et la compilation Windows x86_64/macOS arm64.
 
 ## Déjà porté
 
