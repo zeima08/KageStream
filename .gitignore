@@ -31,6 +31,7 @@ venv/
 
 # Outils locaux (dossier de l'assistant, jamais publié)
 .zcode/
+.tools/
 
 *.bak
 *.swp

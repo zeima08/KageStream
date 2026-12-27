@@ -1,6 +1,14 @@
 # KageStream
 
-KageStream est une interface GTK 3 conçue par Zeima pour télécharger des vidéos, enregistrer des lives, sauvegarder des flux réseau et télécharger de la musique sans devoir composer manuellement les commandes Streamlink, yt-dlp ou FFmpeg.
+KageStream est une application conçue par Zeima pour télécharger des vidéos, enregistrer des lives, sauvegarder des flux réseau et télécharger de la musique sans devoir composer manuellement les commandes Streamlink, yt-dlp ou FFmpeg.
+
+> **Version Rust + Qt.** La migration est fonctionnellement complète et une
+> AppImage Linux est produite. La version Rust + Qt vérifie les dépendances au
+> démarrage, installe aria2 sur Linux, Windows et macOS, teste automatiquement
+> les sources et ajoute un profil d’en-têtes de secours. Ce README décrit encore
+> principalement la version historique Python/GTK, conservée pour Windows et
+> macOS en attendant leurs paquets Rust/Qt. Voir [RUST_QT.md](RUST_QT.md) pour
+> lancer, construire et suivre la version Rust + Qt.
 
 L’application accepte les liens YouTube, les sites reconnus par Streamlink, les sources MPEG-TS/HLS directement lisibles par FFmpeg, les liens provenant de listes locales M3U, M3U8 et XSPF, ainsi que les liens YouTube Music, SoundCloud et Bandcamp.
 
@@ -25,7 +33,7 @@ L’interface est organisée autour d’une barre latérale (**Capturer**, **Cap
 - Détection et exploration des listes M3U, M3U8 et XSPF placées à côté de l’application.
 - Recherche des chaînes et groupes contenus dans les listes locales.
 - Diagnostic des dépendances et analyse de la santé du fichier enregistré.
-- Installation directe des dépendances utilisateur sans `sudo` ni gestionnaire de paquets.
+- Installation directe des dépendances utilisateur sans `sudo` ni gestionnaire de paquets (hors aria2 sous Linux dans la version Rust + Qt).
 - Horloge locale et horloge de Tokyo affichées dans la barre de titre de la fenêtre.
 
 ## Démarrage
@@ -124,9 +132,14 @@ GTK et PyGObject doivent être fournis par l’AppImage ou le système. KageStre
 | FFmpeg                        | Capture directe, assemblage audio/vidéo et remux | Oui — Linux, Windows x86_64/ARM64 et macOS arm64 |
 | FFprobe                       | Analyse des sources et diagnostic                | Oui avec FFmpeg             |
 | Streamlink                    | Extraction des flux des sites compatibles        | Oui — Linux (AppImage), Windows (build portable) ; embarqué dans le .app macOS |
-| aria2c (optionnel)            | Accélère les téléchargements yt-dlp (multi-connexions) | Non — via le gestionnaire de paquets du système |
+| aria2c (optionnel)            | Accélère les téléchargements yt-dlp (multi-connexions) | Rust/Qt : oui — Linux, Windows et macOS ; Python : via le gestionnaire de paquets du système |
 
-aria2c n’a pas de binaire autonome officiel pour Linux : installe-le via le gestionnaire de paquets de ta distribution, par exemple `sudo pacman -S aria2` sous Arch, `sudo apt install aria2` sous Debian/Ubuntu ou `sudo dnf install aria2` sous Fedora. KageStream le détecte automatiquement dans le `PATH` une fois installé et l’utilise pour accélérer les téléchargements yt-dlp.
+aria2c n’a pas de binaire autonome officiel pour Linux. La version Rust + Qt
+l’installe via le gestionnaire de paquets de la distribution (avec `pkexec`
+sur Linux), Homebrew sur macOS ou l’archive officielle sur Windows. La version
+Python historique le détecte dans le `PATH` ; il peut être installé avec
+`sudo pacman -S aria2` sous Arch, `sudo apt install aria2` sous Debian/Ubuntu
+ou `sudo dnf install aria2` sous Fedora.
 
 Pour installer ce qui manque :
 
