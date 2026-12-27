@@ -156,11 +156,16 @@ fn self_test(base_url: &str) -> String {
 }
 
 fn find_qml_runtime() -> Option<PathBuf> {
-    if let Some(root) = env::var_os("KAGESTREAM_QT_ROOT") {
-        let root = PathBuf::from(root);
-        for candidate in qml_runtime_names() {
-            let path = root.join("bin").join(candidate);
-            if path.is_file() {
+    if let Some(root) = env::var_os("KAGESTREAM_QT_ROOT")
+        && let Some(path) = qml_in_root(&PathBuf::from(root))
+    {
+        return Some(path);
+    }
+    if let Ok(executable) = env::current_exe()
+        && let Some(directory) = executable.parent()
+    {
+        for root in [directory.join("qt"), directory.join("../Resources/qt")] {
+            if let Some(path) = qml_in_root(&root) {
                 return Some(path);
             }
         }
@@ -172,6 +177,16 @@ fn find_qml_runtime() -> Option<PathBuf> {
             if path.is_file() {
                 return Some(path);
             }
+        }
+    }
+    None
+}
+
+fn qml_in_root(root: &Path) -> Option<PathBuf> {
+    for candidate in qml_runtime_names() {
+        let path = root.join("bin").join(candidate);
+        if path.is_file() {
+            return Some(path);
         }
     }
     None
@@ -190,11 +205,11 @@ fn configure_qt_environment(command: &mut Command, runtime: &Path) {
         return;
     };
     let plugin_path = root.join("plugins");
-    if plugin_path.is_dir() && env::var_os("QT_PLUGIN_PATH").is_none() {
+    if plugin_path.is_dir() {
         command.env("QT_PLUGIN_PATH", &plugin_path);
     }
     let qml_path = root.join("qml");
-    if qml_path.is_dir() && env::var_os("QML_IMPORT_PATH").is_none() {
+    if qml_path.is_dir() {
         command.env("QML_IMPORT_PATH", &qml_path);
     }
     let library_variable = if cfg!(target_os = "macos") {
@@ -206,6 +221,7 @@ fn configure_qt_environment(command: &mut Command, runtime: &Path) {
     };
     let mut directories = vec![
         root.to_path_buf(),
+        root.join("bin"),
         root.join("lib"),
         root.join("runtime-libs"),
     ];
@@ -214,5 +230,10 @@ fn configure_qt_environment(command: &mut Command, runtime: &Path) {
     }
     if let Ok(joined) = env::join_paths(directories) {
         command.env(library_variable, joined);
+    }
+    if cfg!(target_os = "macos")
+        && let Some(library_dir) = root.join("lib").to_str()
+    {
+        command.env("DYLD_FRAMEWORK_PATH", library_dir);
     }
 }

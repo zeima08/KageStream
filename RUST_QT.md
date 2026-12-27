@@ -3,8 +3,8 @@
 La version Rust + Qt couvre désormais les fonctions principales de KageStream
 (capture, téléchargements YouTube et musicaux, listes locales, dépendances,
 journal, aperçu en direct et en-têtes HTTP) et est distribuée sous forme
-d’AppImage Linux. La version Python/GTK reste fournie pour Windows et macOS en
-attendant leurs paquets Rust/Qt.
+d’AppImage/archive portable Linux, de ZIP Windows et de DMG macOS. La version
+Python/GTK reste fournie en parallèle.
 
 ## Lancer la version Rust + Qt
 
@@ -33,9 +33,11 @@ Bun) et d’aria2c. S’il en manque, un dialogue récapitule les outils absents
 propose de les installer en une fois, de les installer séparément depuis la
 page Outils, ou de continuer plus tard.
 
-- **yt-dlp, Deno, FFmpeg/FFprobe et Streamlink** sont installés dans le dossier
-  d’outils utilisateur à partir des archives officielles, avec vérification
-  SHA-256 lorsqu’elle est publiée.
+- **yt-dlp, Deno, FFmpeg/FFprobe** sont installés dans le dossier d’outils
+  utilisateur à partir des archives officielles, avec vérification SHA-256
+  lorsqu’elle est publiée. **Streamlink** utilise l’AppImage officielle sous
+  Linux et le build portable sous Windows ; sous macOS, il est installé via
+  Homebrew.
 - **aria2** utilise l’archive Windows officielle, Homebrew sur macOS, ou le
   gestionnaire de paquets Linux détecté (`pacman`, `apt-get`, `dnf`, `zypper`
   ou `apk`). Sur Linux, `pkexec` peut demander une autorisation administrateur.
@@ -109,6 +111,46 @@ tar -xzf KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz
 ./KageStream-Rust-Qt-<version>/AppRun
 ```
 
+## Construire le paquet Windows
+
+Sur Windows x64 avec Rust MSVC, PowerShell et 7-Zip :
+
+```powershell
+./scripts/get-qt-windows.ps1
+./scripts/build-rust-qt-windows.ps1
+```
+
+Le script construit `KageStream.exe`, embarque Qt 6.13.0 (QML, plugins,
+Qt Multimedia, DLL Visual C++), teste l’auto-test et le lancement QML, puis
+produit :
+
+```
+dist/rust-qt/KageStream-Rust-Qt-<version>-Windows-x86_64.zip
+```
+
+Le zip contient `KageStream.exe` et le dossier `qt/` ; le binaire retrouve
+automatiquement son runtime Qt à côté de lui.
+
+## Construire le paquet macOS
+
+Sur macOS arm64 avec Xcode Command Line Tools et Rust :
+
+```sh
+./scripts/get-qt-macos.sh
+./scripts/build-rust-qt-macos.sh
+```
+
+Le script construit `KageStream.app` avec Qt 6.13.0 dans
+`Contents/Resources/qt`, le signe en ad hoc, teste l’auto-test et le lancement
+QML, puis produit :
+
+```
+dist/rust-qt/KageStream-Rust-Qt-<version>-macOS-arm64.dmg
+```
+
+Le paquet Rust/Qt vise macOS 14.4+ (Apple Silicon) ; le DMG contient
+`KageStream.app` et un raccourci vers Applications.
+
 ## Publier une release GitHub
 
 Les releases sont créées automatiquement par le workflow
@@ -126,17 +168,19 @@ git push origin v0.11.0
 ```
 
 Le workflow construit les paquets Python historiques (AppImage Linux, ZIP
-Windows) et le job `rust-qt` télécharge le runtime Qt, vérifie son SHA-1,
-teste le cœur Rust, construit l’AppImage Rust + Qt et l’archive portable, puis
-les exécute. La release est publiée dès que ces jobs Linux, Windows et Rust/Qt
-réussissent : elle n’attend plus de runner macOS.
+Windows), l’AppImage et l’archive portable Rust/Qt sous Linux, ainsi que le ZIP
+Windows Rust/Qt. Les jobs Rust téléchargent et vérifient le runtime Qt,
+testent le cœur Rust, construisent les paquets puis les exécutent. La release
+est publiée dès que ces jobs Linux, Windows et Rust/Qt réussissent : elle
+n’attend plus de runner macOS.
 
 Une fois la release créée, le workflow **Build macOS DMG** se déclenche
-automatiquement (via `workflow_run`) pour construire le DMG macOS, l’ajouter à
-la release et mettre à jour `SHA256SUMS`. Si GitHub ne fournit pas de runner
-macOS, la release Linux/Windows/Rust/Qt reste disponible : le workflow peut
-être relancé plus tard depuis **Actions → Build macOS DMG → Run workflow**, en
-renseignant `release_tag` (par exemple `v0.11.0`).
+automatiquement (via `workflow_run`) pour construire les deux DMG macOS
+(Python/GTK et Rust/Qt), les ajouter à la release et mettre à jour
+`SHA256SUMS`. Si GitHub ne fournit pas de runner macOS, la release
+Linux/Windows/Rust/Qt reste disponible : le workflow peut être relancé plus
+tard depuis **Actions → Build macOS DMG → Run workflow**, en renseignant
+`release_tag` (par exemple `v0.11.0`).
 
 La release contient donc immédiatement :
 
@@ -144,10 +188,13 @@ La release contient donc immédiatement :
 - `KageStream-<tag>-Windows-x86_64.zip` (Python/GTK historique) ;
 - `KageStream-Rust-Qt-<version>-x86_64.AppImage` ;
 - `KageStream-Rust-Qt-<version>-x86_64-portable.tar.gz` ;
+- `KageStream-Rust-Qt-<version>-Windows-x86_64.zip` ;
 - `SHA256SUMS`.
 
-Le DMG macOS éventuel est ensuite ajouté sous le nom
-`KageStream-<tag>-macOS-arm64.dmg`.
+Les DMG macOS sont ensuite ajoutés :
+
+- `KageStream-<tag>-macOS-arm64.dmg` (Python/GTK historique) ;
+- `KageStream-Rust-Qt-<version>-macOS-arm64.dmg` (Rust/Qt).
 
 Le script `scripts/get-qt.sh` télécharge et vérifie les modules Qt 6.13.0
 utilisés par la CI, dont Qt Multimedia. Le workflow
@@ -187,11 +234,16 @@ Rust, Clippy et la compilation Windows x86_64/macOS arm64.
   cartes adoucies et icônes de navigation SVG ;
 - AppImage Linux autoportante : binaire Rust release, runtime Qt/QML,
   Qt Multimedia et lanceur `AppRun` ;
+- paquet Windows Rust/Qt : `KageStream.exe`, runtime Qt/QML et DLL Visual C++
+  dans un ZIP ;
+- paquet macOS Rust/Qt : `KageStream.app` signé ad hoc avec Qt/QML embarqué,
+  livré en DMG arm64 ;
 - journal technique, détection des outils et API locale utilisée par QML.
 
 ## Reste à porter
 
-- empaquetage Windows/macOS de la version Rust + Qt.
+- validation des paquets Rust/Qt Windows et macOS sur des machines physiques
+  (ils sont construits et testés sur les runners GitHub).
 
 ## Architecture
 

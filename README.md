@@ -3,12 +3,12 @@
 KageStream est une application conçue par Zeima pour télécharger des vidéos, enregistrer des lives, sauvegarder des flux réseau et télécharger de la musique sans devoir composer manuellement les commandes Streamlink, yt-dlp ou FFmpeg.
 
 > **Version Rust + Qt.** La migration est fonctionnellement complète et une
-> AppImage Linux est produite. La version Rust + Qt vérifie les dépendances au
-> démarrage, installe aria2 sur Linux, Windows et macOS, teste automatiquement
-> les sources et ajoute un profil d’en-têtes de secours. Ce README décrit encore
-> principalement la version historique Python/GTK, conservée pour Windows et
-> macOS en attendant leurs paquets Rust/Qt. Voir [RUST_QT.md](RUST_QT.md) pour
-> lancer, construire et suivre la version Rust + Qt.
+> version Rust + Qt est produite pour Linux, Windows et macOS. Elle vérifie les
+> dépendances au démarrage, installe aria2 sur Linux, Windows et macOS, teste
+> automatiquement les sources et ajoute un profil d’en-têtes de secours. Ce
+> README décrit encore principalement la version historique Python/GTK, conservée
+> en parallèle. Voir [RUST_QT.md](RUST_QT.md) pour lancer, construire et suivre
+> la version Rust + Qt.
 
 L’application accepte les liens YouTube, les sites reconnus par Streamlink, les sources MPEG-TS/HLS directement lisibles par FFmpeg, les liens provenant de listes locales M3U, M3U8 et XSPF, ainsi que les liens YouTube Music, SoundCloud et Bandcamp.
 
@@ -47,6 +47,8 @@ Les versions publiées se téléchargent depuis la page [**Releases**](https://g
 - `KageStream-v0.11.0-macOS-arm64.dmg` pour macOS, ajouté automatiquement après la publication de la release via le workflow **Build macOS DMG** (Apple Silicon, expérimental, voir plus bas) ;
 - `KageStream-Rust-Qt-0.11.0-x86_64.AppImage` pour Linux (version Rust + Qt) ;
 - `KageStream-Rust-Qt-0.11.0-x86_64-portable.tar.gz` pour Linux sans FUSE (version Rust + Qt) ;
+- `KageStream-Rust-Qt-0.11.0-Windows-x86_64.zip` pour Windows (version Rust + Qt) ;
+- `KageStream-Rust-Qt-0.11.0-macOS-arm64.dmg` pour macOS (version Rust + Qt, ajouté automatiquement après la publication) ;
 - `SHA256SUMS` avec les sommes de tous les fichiers, à vérifier avant usage :
 
 ```bash
@@ -57,12 +59,34 @@ L’AppImage n’embarque ni FFmpeg ni Streamlink : KageStream les installe lui-
 
 ### Sous macOS (expérimental)
 
-Un `.dmg` pour **Apple Silicon (arm64) et macOS 15 « Sequoia » ou plus récent** est joint à la release sous le nom `KageStream-v0.11.0-macOS-arm64.dmg` après la publication. Le workflow **Build macOS DMG** se déclenche automatiquement après la release pour le construire, l’ajouter et recalculer `SHA256SUMS`. Si GitHub ne fournit pas de runner macOS, relance-le plus tard depuis **Actions → Build macOS DMG → Run workflow** avec le `release_tag` (par exemple `v0.11.0`) : la release Linux/Windows/Rust/Qt n’est pas bloquée pour autant. Ce paquet est **expérimental et jamais testé sur un vrai Mac** : la CI prouve seulement qu'il démarre sur un runner GitHub (`--self-test`, puis démarrage normal), pas qu'il se comporte correctement partout. Pas de version Intel ni de macOS 14 ou antérieur.
+La release publie deux paquets macOS pour **Apple Silicon (arm64)** :
+
+- `KageStream-Rust-Qt-0.11.0-macOS-arm64.dmg` : version Rust + Qt, macOS 14.4+,
+  runtime Qt/QML embarqué ;
+- `KageStream-v0.11.0-macOS-arm64.dmg` : version Python/GTK historique,
+  macOS 15+.
+
+Le workflow **Build macOS DMG** se déclenche automatiquement après la release
+pour construire les deux DMG, les ajouter et recalculer `SHA256SUMS`. Si GitHub
+ne fournit pas de runner macOS, relance-le plus tard depuis
+**Actions → Build macOS DMG → Run workflow** avec le `release_tag` (par exemple
+`v0.11.0`) : la release Linux/Windows/Rust/Qt n’est pas bloquée pour autant.
+Ces paquets ne sont pas signés avec un compte développeur Apple ni notarisés ;
+la CI prouve seulement qu’ils démarrent sur un runner GitHub, pas qu’ils se
+comportent correctement partout. Pas de version Intel ni de macOS antérieur à
+14.4.
 
 Outils externes sous macOS :
 
-- **Streamlink** est embarqué dans `KageStream.app` (version figée, lancée par `KageStream --run-streamlink`) : rien à installer.
-- **FFmpeg et FFprobe** s'installent depuis **Outils → Dépendances** : KageStream télécharge une version figée (9.1) des builds statiques arm64 de [Martin Riedl](https://ffmpeg.martin-riedl.de/), signés par leur auteur, et vérifie leur somme SHA-256 avant de les activer.
+- **FFmpeg et FFprobe** : KageStream télécharge une version figée (9.1) des builds
+  statiques arm64 de [Martin Riedl](https://ffmpeg.martin-riedl.de/), signés par
+  leur auteur, et vérifie leur somme SHA-256 avant de les activer. L’assistant
+  de l’application Rust/Qt les propose au démarrage ; la version Python/GTK les
+  installe depuis **Outils → Dépendances**.
+- **Streamlink** : embarqué dans la version Python/GTK ; la version Rust/Qt
+  l’installe via Homebrew depuis son assistant de démarrage.
+- **yt-dlp, Deno et aria2c** : installés par l’assistant de la version Rust/Qt
+  (aria2 via Homebrew).
 - Les outils installés avec Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) sont aussi détectés, même quand l'app est lancée depuis le Finder.
 
 L'application n'est ni signée avec un compte développeur Apple ni notarisée (signature « ad hoc » uniquement) : macOS la bloque au premier lancement. Sous Sequoia, le clic droit → **Ouvrir** ne contourne plus ce blocage. Après avoir copié `KageStream.app` dans Applications :

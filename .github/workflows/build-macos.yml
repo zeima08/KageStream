@@ -1,11 +1,13 @@
 name: Build macOS DMG
 
-# Construit KageStream.app puis un .dmg (arm64, macOS 15+) et prouve qu'il
-# démarre : l'image est montée sur le runner, l'app est signée (ad hoc),
-# --self-test passe, puis un démarrage normal reste en vie 15 secondes.
+# Construit les deux applications macOS arm64 :
+# - KageStream.app (Python/GTK, macOS 15+) ;
+# - KageStream.app (Rust + Qt, macOS 14.4+).
+# Chaque .dmg est testé (auto-test, démarrage normal), puis les deux sont
+# joints à la release avec mise à jour de SHA256SUMS.
 #
 # Se déclenche automatiquement après une release réussie (workflow_run) pour
-# joindre le DMG à la release et recalculer SHA256SUMS, sans bloquer la release
+# joindre les DMG à la release et recalculer SHA256SUMS, sans bloquer la release
 # Linux/Windows/Rust/Qt si aucun runner macOS n'est disponible. Le workflow
 # peut aussi être lancé manuellement avec un release_tag.
 # Voir scripts/build-macos.sh et scripts/smoke-test-macos.sh.
@@ -103,20 +105,54 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  build-rust-qt-macos:
+    name: KageStream Rust + Qt macOS arm64
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Récupérer le runtime Qt macOS
+        run: ./scripts/get-qt-macos.sh
+
+      - name: Construire KageStream.app et le DMG Rust + Qt
+        run: ./scripts/build-rust-qt-macos.sh
+
+      - name: Publier l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-qt-macos
+          path: dist/rust-qt/KageStream-Rust-Qt-*-macOS-arm64.dmg
+          if-no-files-found: error
+          # Déjà compressé (UDZO).
+          compression-level: 0
+
   attach-release:
-    name: Ajouter le DMG à la release
+    name: Ajouter les DMG à la release
     if: ${{ github.event_name == 'workflow_run' || inputs.release_tag != '' }}
-    needs: build-macos
+    needs: [build-macos, build-rust-qt-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Récupérer le DMG
+      - name: Récupérer le DMG Python/GTK
         uses: actions/download-artifact@v4
         with:
           name: KageStream-macOS-arm64
-          path: macos
+          path: macos-python
+
+      - name: Récupérer le DMG Rust + Qt
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-qt-macos
+          path: macos-rust
 
       - name: Déterminer le tag de release
         id: release-tag
@@ -145,13 +181,18 @@ jobs:
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --repo "$REPOSITORY" \
             --dir release-assets --pattern 'KageStream-*' --clobber
-          DMG_SOURCE=$(find macos -maxdepth 1 -name 'KageStream-macOS-arm64.dmg' -print -quit)
-          if [ -z "$DMG_SOURCE" ]; then
-            echo "::error::Le DMG macOS est absent de l'artefact."
+          PYTHON_DMG=$(find macos-python -maxdepth 1 -name 'KageStream-macOS-arm64.dmg' -print -quit)
+          RUST_DMG=$(find macos-rust -maxdepth 1 -name 'KageStream-Rust-Qt-*-macOS-arm64.dmg' -print -quit)
+          if [ -z "$PYTHON_DMG" ] || [ -z "$RUST_DMG" ]; then
+            echo "::error::Un des DMG macOS est absent des artefacts."
             exit 1
           fi
-          DMG_NAME="KageStream-${RELEASE_TAG}-macOS-arm64.dmg"
-          cp "$DMG_SOURCE" "release-assets/$DMG_NAME"
+          PYTHON_DMG_NAME="KageStream-${RELEASE_TAG}-macOS-arm64.dmg"
+          RUST_DMG_NAME=$(basename "$RUST_DMG")
+          cp "$PYTHON_DMG" "release-assets/$PYTHON_DMG_NAME"
+          cp "$RUST_DMG" "release-assets/$RUST_DMG_NAME"
           (cd release-assets && sha256sum KageStream-* > SHA256SUMS)
           gh release upload "$RELEASE_TAG" --repo "$REPOSITORY" \
-            "release-assets/$DMG_NAME" release-assets/SHA256SUMS --clobber
+            "release-assets/$PYTHON_DMG_NAME" \
+            "release-assets/$RUST_DMG_NAME" \
+            release-assets/SHA256SUMS --clobber

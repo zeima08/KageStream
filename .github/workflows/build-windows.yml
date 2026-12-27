@@ -83,3 +83,26 @@ jobs:
           path: dist/KageStream.exe
           if-no-files-found: error
           retention-days: 30
+
+  rust-qt-windows:
+    name: KageStream Rust + Qt Windows
+    runs-on: windows-latest
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Construire et tester le paquet Rust + Qt
+        shell: pwsh
+        run: ./scripts/build-rust-qt-windows.ps1
+
+      - name: Publier l’artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KageStream-Rust-Qt-Windows
+          path: dist/rust-qt/KageStream-Rust-Qt-*-Windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 30

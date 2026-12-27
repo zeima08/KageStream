@@ -1,14 +1,14 @@
 name: Release
 
 # Déclenché par un tag de version : « git tag v0.8.0 && git push --tags ».
-# Construit l'AppImage Linux (Python et Rust/Qt) et l'exécutable Windows,
+# Construit les paquets Linux (Python et Rust/Qt), Windows (Python et Rust/Qt),
 # vérifie leurs sommes et les attache à une release téléchargeable sans compte
 # GitHub. L'archive portable Rust/Qt sans FUSE est également publiée.
 #
-# Le DMG macOS (Python/GTK, macOS 15+) est construit séparément par le
-# workflow manuel « Build macOS DMG », qui peut l'ajouter à une release
-# existante. Il ne bloque donc pas les releases Linux/Windows/Rust/Qt lorsque
-# GitHub ne fournit pas de runner macOS.
+# Les DMG macOS (Python/GTK et Rust/Qt) sont construits séparément par le
+# workflow « Build macOS DMG », déclenché après la release. Ils ne bloquent donc
+# pas les releases Linux/Windows/Rust/Qt lorsque GitHub ne fournit pas de
+# runner macOS.
 on:
   push:
     tags: ["v*"]
@@ -217,9 +217,33 @@ jobs:
             dist/rust-qt/KageStream-Rust-Qt-*-x86_64-portable.tar.gz
           if-no-files-found: error
 
+  rust-qt-windows:
+    name: Paquet Windows Rust + Qt
+    runs-on: windows-latest
+
+    steps:
+      - name: Récupérer les sources
+        uses: actions/checkout@v4
+
+      - name: Installer Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Construire le paquet Windows Rust + Qt
+        shell: pwsh
+        env:
+          KAGESTREAM_VERSION: ${{ github.ref_name }}
+        run: ./scripts/build-rust-qt-windows.ps1
+
+      - name: Publier l'artefact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-qt-windows
+          path: dist/rust-qt/KageStream-Rust-Qt-*-Windows-x86_64.zip
+          if-no-files-found: error
+
   release:
     name: Publier la release
-    needs: [linux, windows, rust-qt]
+    needs: [linux, windows, rust-qt, rust-qt-windows]
     runs-on: ubuntu-latest
 
     steps:

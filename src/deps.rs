@@ -281,10 +281,7 @@ pub fn install_streamlink(log: &dyn Fn(String)) -> Result<DependencyInstall, Str
     if cfg!(target_os = "windows") {
         install_streamlink_windows(&directory, log)
     } else if cfg!(target_os = "macos") {
-        Err(
-            "Sous macOS, installe Streamlink avec Homebrew ou pip ; l’embarquement dans KageStream.app reste à porter."
-                .into(),
-        )
+        install_streamlink_macos(log)
     } else if cfg!(target_os = "linux") {
         install_streamlink_linux(&directory, log)
     } else {
@@ -293,6 +290,30 @@ pub fn install_streamlink(log: &dyn Fn(String)) -> Result<DependencyInstall, Str
                 .into(),
         )
     }
+}
+
+fn install_streamlink_macos(log: &dyn Fn(String)) -> Result<DependencyInstall, String> {
+    let brew = find_program("brew").ok_or(
+        "Homebrew est introuvable. Installer Streamlink avec « brew install streamlink », puis relancer KageStream.",
+    )?;
+    log("[Dépendances] Installation de Streamlink via Homebrew…".into());
+    run_install_command(
+        &brew,
+        &["install".to_string(), "streamlink".to_string()],
+        log,
+    )?;
+    let path = find_tool("streamlink", "KAGESTREAM_STREAMLINK")
+        .ok_or("Streamlink reste introuvable après l’installation.")?;
+    let version = validate_binary(&path, "Streamlink", &["--version"])?;
+    let install = DependencyInstall {
+        path: path.display().to_string(),
+        version,
+    };
+    log(format!(
+        "[Dépendances] Streamlink installé : {} ({})",
+        install.path, install.version
+    ));
+    Ok(install)
 }
 
 fn install_streamlink_linux(
