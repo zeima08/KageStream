@@ -25,6 +25,9 @@ L’AppImage Linux a besoin de FUSE 2. En cas d’erreur `fuse: device not found
 APPIMAGE_EXTRACT_AND_RUN=1 ./KageStream-Rust-Qt-0.11.0-x86_64.AppImage
 ```
 
+L’AppImage utilise les bibliothèques OpenGL/EGL du système (`libegl1`,
+`libgl1`).
+
 L’archive portable ne dépend pas de FUSE :
 
 ```sh

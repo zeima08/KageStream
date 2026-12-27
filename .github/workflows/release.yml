@@ -32,7 +32,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             p7zip-full libarchive-tools curl desktop-file-utils \
             libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 \
-            libkeyutils1 libcom-err2 libselinux1 libpcre2-8-0
+            libkeyutils1 libcom-err2 libselinux1 libpcre2-8-0 \
+            libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx0 \
+            libglvnd0 libgles2 libopengl0 libxkbcommon0 \
+            libgbm1 libdrm2 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 \
+            libflac14 libogg0 libopus0 libpulse0 libsndfile1 \
+            libva2 libva-drm2 libvorbis0a libvorbisenc2
 
       - name: Récupérer le runtime Qt
         run: ./scripts/get-qt.sh

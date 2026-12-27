@@ -87,9 +87,11 @@ disponible.
 Le runtime embarque aussi `libselinux.so.1`, `libpcre2-8.so.0` et la pile
 Kerberos requise par Qt Network (`libgssapi_krb5`, `libkrb5`, `libk5crypto`,
 `libkrb5support`, `libkeyutils`, `libcom_err`), pas toujours présentes sur les
-distributions minimales. Le script échoue explicitement si l’une de ces
-bibliothèques manque sur la machine de build, plutôt que de produire une
-AppImage incomplète.
+distributions minimales, ainsi que les dépendances multimédia de Qt
+(`libFLAC`, `libogg`, `libopus`, `libpulse`, `libpulsecommon`, `libsndfile`,
+`libva`, `libva-drm`, `libvorbis`, `libvorbisenc`). Le script échoue
+explicitement si l’une de ces bibliothèques manque sur la machine de build,
+plutôt que de produire une AppImage incomplète.
 
 L’AppImage standard nécessite FUSE 2 pour être montée. Si le lancement échoue
 avec une erreur `fuse: device not found`, deux solutions :

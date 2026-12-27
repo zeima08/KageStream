@@ -107,6 +107,16 @@ copy_host_library libk5crypto.so.3
 copy_host_library libkrb5support.so.0
 copy_host_library libkeyutils.so.1
 copy_host_library libcom_err.so.2
+copy_host_library libFLAC.so.14
+copy_host_library libogg.so.0
+copy_host_library libopus.so.0
+copy_host_library libpulse.so.0
+copy_host_library libpulsecommon-17.0.so
+copy_host_library libsndfile.so.1
+copy_host_library libva.so.2
+copy_host_library libva-drm.so.2
+copy_host_library libvorbis.so.0
+copy_host_library libvorbisenc.so.2
 
 cp -a "$QTROOT/plugins" "$APPDIR/usr/qt/plugins"
 cp -a "$QTROOT/qml" "$APPDIR/usr/qt/qml"
