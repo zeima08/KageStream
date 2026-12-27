@@ -34,6 +34,7 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - **Démarrage de l’AppImage Rust + Qt** : `libselinux.so.1` et `libpcre2-8.so.0` sont désormais embarquées dans le runtime. Cela corrige l’erreur `qml: error while loading shared libraries: libselinux.so.1: cannot open shared object file` rencontrée sur une distribution sans `libselinux`.
 - **Compilation Rust multiplateforme** : les constantes de signaux et la dépendance `libc` sont désormais limitées à Unix. `cargo check` réussit pour Windows x86_64 et macOS arm64, en plus de Linux.
 - **Releases GitHub et runners macOS** : le DMG macOS (Python/GTK) ne bloque plus la publication de la release. Le workflow **Build macOS DMG** se déclenche automatiquement après une release réussie pour construire le DMG, l’ajouter et recalculer `SHA256SUMS`. En cas de manque de runner macOS, la release Linux/Windows/Rust/Qt reste disponible et le workflow peut être relancé manuellement avec l’entrée `release_tag`. Il ne se déclenche plus sur `main`/les pull requests.
+- **Extraction Qt en CI** : `scripts/get-qt.sh` utilise désormais `bsdtar` (`libarchive-tools`) en priorité pour préserver les liens symboliques des archives Qt ; `7z` refusait certains liens « dangereux » comme `libQt6DBus.so`.
 
 ## [0.10.0] - 2026-12-09
 

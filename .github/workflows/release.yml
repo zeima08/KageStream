@@ -160,7 +160,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            p7zip-full curl desktop-file-utils \
+            p7zip-full libarchive-tools curl desktop-file-utils \
             libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 \
             libkeyutils1 libcom-err2 libselinux1 libpcre2-8-0
 
