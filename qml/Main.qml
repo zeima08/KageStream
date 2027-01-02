@@ -326,6 +326,7 @@ ApplicationWindow {
             "quality": qualityField.text.trim() || "best",
             "twitch_preference": twitchCombo.currentValue,
             "profile": profileCombo.currentValue,
+            "video_bitrate_kbps": bitrateCombo.currentValue || 12000,
             "output_format": formatCombo.currentValue,
             "filename": filenameField.text.trim(),
             "folder": folderField.text.trim(),
@@ -749,6 +750,9 @@ ApplicationWindow {
         if (job.state === "recording" || job.state === "reconnecting") {
             parts.push("Durée : " + formatDuration(job.elapsed_secs));
             parts.push("Taille : " + Number(job.size_mb || 0).toFixed(1) + " Mo");
+        }
+        if (job.video_bitrate_kbps) {
+            parts.push("Débit : " + job.video_bitrate_kbps + " kb/s");
         }
         if (job.stream_health && job.stream_health !== "Non analysé") {
             parts.push("Santé : " + job.stream_health);
@@ -1446,6 +1450,19 @@ ApplicationWindow {
                                         ]
                                     }
 
+                                    Label { text: "Débit vidéo" }
+                                    ComboBox {
+                                        id: bitrateCombo
+                                        Layout.fillWidth: true
+                                        textRole: "label"
+                                        valueRole: "value"
+                                        currentIndex: 0
+                                        model: [
+                                            { "label": "12 000 kb/s", "value": 12000 },
+                                            { "label": "20 000 kb/s", "value": 20000 }
+                                        ]
+                                    }
+
                                     Label { text: "Traitement final" }
                                     ComboBox {
                                         id: profileCombo
@@ -1493,7 +1510,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     wrapMode: Text.Wrap
                                     opacity: 0.62
-                                    text: "La préférence de codec ne concerne que Twitch ; l’IPTV conserve le codec reçu. Les profils de conversion sont appliqués après la capture."
+                                    text: "La capture encode la vidéo en H.264 au débit choisi (12 000 kb/s par défaut). L’audio et les sous-titres sont conservés. La préférence de codec ne concerne que Twitch. Les profils de conversion restent appliqués après la capture."
                                 }
                             }
 
@@ -1551,7 +1568,7 @@ ApplicationWindow {
                                 }
                                 Button {
                                     text: "Programmer"
-                                    enabled: urlField.text.trim().length > 0 && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
+                                    enabled: urlField.text.trim().length > 0 && root.tools.ffmpeg !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
                                     onClicked: root.scheduleCapture()
                                 }
                             }
@@ -1571,7 +1588,7 @@ ApplicationWindow {
                                 Button {
                                     text: "Enregistrer"
                                     highlighted: true
-                                    enabled: urlField.text.trim().length > 0 && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
+                                    enabled: urlField.text.trim().length > 0 && root.tools.ffmpeg !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
                                     onClicked: root.startCapture()
                                 }
                                 Button {
@@ -2366,7 +2383,7 @@ ApplicationWindow {
                         Button {
                             text: "Enregistrer maintenant"
                             highlighted: true
-                            enabled: root.playlistSelected !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
+                            enabled: root.playlistSelected !== null && root.tools.ffmpeg !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
                             onClicked: root.usePlaylistEntry(root.playlistSelected, true)
                         }
                     }

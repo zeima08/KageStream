@@ -370,7 +370,6 @@ pub fn streamlink_record_command(
     quality: &str,
     preference: &str,
     custom_headers: &[HttpHeader],
-    output: &Path,
 ) -> Option<Vec<String>> {
     let program = tools.streamlink.as_ref()?;
     let mut command = vec![program.display().to_string()];
@@ -382,8 +381,59 @@ pub fn streamlink_record_command(
     command.extend(crate::headers::streamlink_http_args(url, custom_headers));
     command.push(url.into());
     command.push(quality.into());
-    command.push("-o".into());
-    command.push(output.display().to_string());
+    command.push("--stdout".into());
+    Some(command)
+}
+
+pub fn video_encode_args(bitrate_kbps: u32, preset: &str) -> Vec<String> {
+    let bitrate = crate::model::normalize_video_bitrate(bitrate_kbps);
+    vec![
+        "-c:v".into(),
+        "libx264".into(),
+        "-preset".into(),
+        preset.into(),
+        "-b:v".into(),
+        format!("{bitrate}k"),
+        "-minrate".into(),
+        format!("{bitrate}k"),
+        "-maxrate".into(),
+        format!("{bitrate}k"),
+        "-bufsize".into(),
+        format!("{bitrate}k"),
+        "-x264-params".into(),
+        "nal-hrd=cbr".into(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+    ]
+}
+
+pub fn ffmpeg_encode_stdin_command(
+    tools: &Tools,
+    bitrate_kbps: u32,
+    output: &Path,
+) -> Option<Vec<String>> {
+    let ffmpeg = tools.ffmpeg.as_ref()?;
+    let mut command = vec![
+        ffmpeg.display().to_string(),
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "warning".into(),
+        "-i".into(),
+        "pipe:0".into(),
+        "-map".into(),
+        "0".into(),
+    ];
+    command.extend(video_encode_args(bitrate_kbps, "veryfast"));
+    command.extend([
+        "-c:a".into(),
+        "copy".into(),
+        "-c:s".into(),
+        "copy".into(),
+        "-f".into(),
+        "mpegts".into(),
+        output.display().to_string(),
+    ]);
     Some(command)
 }
 
@@ -487,6 +537,7 @@ pub fn ffmpeg_direct_record_command(
     url: &str,
     custom_headers: &[HttpHeader],
     output: &Path,
+    bitrate_kbps: u32,
 ) -> Option<Vec<String>> {
     let ffmpeg = tools.ffmpeg.as_ref()?;
     let mut command = vec![
@@ -525,7 +576,12 @@ pub fn ffmpeg_direct_record_command(
         "0".into(),
         "-map".into(),
         "0".into(),
-        "-c".into(),
+    ]);
+    command.extend(video_encode_args(bitrate_kbps, "veryfast"));
+    command.extend([
+        "-c:a".into(),
+        "copy".into(),
+        "-c:s".into(),
         "copy".into(),
         "-f".into(),
         "mpegts".into(),
@@ -595,12 +651,51 @@ mod tests {
             "https://exemple.test/live",
             &headers,
             Path::new("sortie.ts"),
+            12_000,
         )
         .unwrap();
         let joined = command.join(" ");
         assert!(joined.contains("-user_agent MonClient/1.0"));
         assert!(joined.contains("-headers Accept: */*\r\nReferer: https://exemple.test/\r\n"));
         assert!(!joined.contains("curl/8.22.0"));
+        assert!(joined.contains("-b:v 12000k"));
+        assert!(!joined.contains("-c copy"));
+    }
+
+    #[test]
+    fn capture_encoding_defaults_to_12000_and_accepts_20000() {
+        let tools = Tools {
+            ffmpeg: Some(PathBuf::from("ffmpeg")),
+            streamlink: Some(PathBuf::from("streamlink")),
+            streamlink_version: "8.6.3".into(),
+            ..Tools::default()
+        };
+        let default_command = ffmpeg_direct_record_command(
+            &tools,
+            "https://exemple.test/live",
+            &[],
+            Path::new("sortie.ts"),
+            2_080,
+        )
+        .unwrap()
+        .join(" ");
+        assert!(default_command.contains("-b:v 12000k"));
+        assert!(default_command.contains("-minrate 12000k"));
+        assert!(default_command.contains("-maxrate 12000k"));
+        assert!(default_command.contains("nal-hrd=cbr"));
+
+        let high_command = ffmpeg_encode_stdin_command(&tools, 20_000, Path::new("sortie.ts"))
+            .unwrap()
+            .join(" ");
+        assert!(high_command.contains("-b:v 20000k"));
+        assert!(high_command.contains("-i pipe:0"));
+
+        let streamlink =
+            streamlink_record_command(&tools, "https://exemple.test/live", "best", "h264", &[])
+                .unwrap()
+                .join(" ");
+        assert!(streamlink.contains("--stdout"));
+        assert!(!streamlink.contains("sortie.ts"));
     }
 
     #[test]
@@ -616,7 +711,6 @@ mod tests {
             "best",
             "h264",
             &[HttpHeader::new("Origin", "https://exemple.test")],
-            Path::new("sortie.ts"),
         )
         .unwrap();
         let joined = command.join(" ");

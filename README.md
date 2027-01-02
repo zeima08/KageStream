@@ -37,7 +37,7 @@ tar -xzf KageStream-Rust-Qt-0.11.0-x86_64-portable.tar.gz
 
 ## Fonctionnalités
 
-- capture Streamlink, IPTV/HLS, DASH, MPEG-TS et FFmpeg direct ;
+- capture Streamlink, IPTV/HLS, DASH, MPEG-TS et FFmpeg direct, avec débit vidéo 12 000 ou 20 000 kb/s ;
 - captures parallèles, arrêt individuel, reconnexion automatique et fusion des
   segments ;
 - programmation horaire des enregistrements ;

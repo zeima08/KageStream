@@ -79,6 +79,23 @@ pub struct StartCaptureRequest {
     pub schedule_start: Option<f64>,
     #[serde(default)]
     pub schedule_end: Option<f64>,
+    #[serde(default = "default_video_bitrate_kbps")]
+    pub video_bitrate_kbps: u32,
+}
+
+pub const DEFAULT_VIDEO_BITRATE_KBPS: u32 = 12_000;
+pub const HIGH_VIDEO_BITRATE_KBPS: u32 = 20_000;
+
+pub fn default_video_bitrate_kbps() -> u32 {
+    DEFAULT_VIDEO_BITRATE_KBPS
+}
+
+pub fn normalize_video_bitrate(kbps: u32) -> u32 {
+    if kbps == HIGH_VIDEO_BITRATE_KBPS {
+        HIGH_VIDEO_BITRATE_KBPS
+    } else {
+        DEFAULT_VIDEO_BITRATE_KBPS
+    }
 }
 
 fn default_quality() -> String {
@@ -105,6 +122,7 @@ pub struct CaptureJob {
     pub quality: String,
     pub twitch_preference: String,
     pub profile: String,
+    pub video_bitrate_kbps: u32,
     pub output_format: String,
     pub filename: String,
     pub folder: String,
@@ -132,6 +150,8 @@ pub struct CaptureJob {
     #[serde(skip)]
     pub process_pid: Option<u32>,
     #[serde(skip)]
+    pub process_pid_aux: Option<u32>,
+    #[serde(skip)]
     pub current_segment: String,
     #[serde(skip)]
     pub created_at: f64,
@@ -153,6 +173,7 @@ impl CaptureJob {
             quality: request.quality.clone(),
             twitch_preference: request.twitch_preference.clone(),
             profile: request.profile.clone(),
+            video_bitrate_kbps: normalize_video_bitrate(request.video_bitrate_kbps),
             output_format: request.output_format.clone(),
             filename: request.filename.trim().to_string(),
             folder: request.folder.clone(),
@@ -176,6 +197,7 @@ impl CaptureJob {
             cancel_requested: false,
             schedule_cancelled: false,
             process_pid: None,
+            process_pid_aux: None,
             current_segment: String::new(),
             created_at: now_seconds(),
             runtime_headers: Vec::new(),
@@ -212,5 +234,21 @@ pub fn safe_filename(value: &str, fallback: &str) -> String {
         fallback.to_string()
     } else {
         cleaned.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn video_bitrate_defaults_to_12000_and_accepts_20000() {
+        assert_eq!(normalize_video_bitrate(0), 12_000);
+        assert_eq!(normalize_video_bitrate(2_080), 12_000);
+        assert_eq!(normalize_video_bitrate(12_000), 12_000);
+        assert_eq!(normalize_video_bitrate(20_000), 20_000);
+        let request: StartCaptureRequest =
+            serde_json::from_str(r#"{"url":"https://exemple.test/live","folder":"/tmp"}"#).unwrap();
+        assert_eq!(request.video_bitrate_kbps, 12_000);
     }
 }

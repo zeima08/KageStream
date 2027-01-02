@@ -4,6 +4,12 @@ Toutes les évolutions importantes de KageStream sont répertoriées dans ce fic
 
 Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions historiques 0.1 à 0.5 ne possédaient pas de date connue ; elles sont conservées sans en inventer.
 
+## [Unreleased]
+
+### Modifié
+
+- **Débit vidéo de capture** : l’enregistrement n’utilise plus la copie de flux. La vidéo est encodée en H.264 CBR à **12 000 kb/s** par défaut, avec un choix dans la page Capturer entre **12 000** et **20 000 kb/s**. L’audio et les sous-titres restent copiés. FFmpeg devient nécessaire pour démarrer une capture, y compris via Streamlink. Les conversions après capture reprennent le même débit. Les réglages de capture ne sont pas persistés d’une session à l’autre, comme auparavant.
+
 ## [0.11.0] - 2026-12-27
 
 ### Ajouté

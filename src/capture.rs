@@ -11,13 +11,26 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::headers::parse_headers;
-use crate::model::{CaptureJob, CaptureState, StartCaptureRequest, now_seconds, safe_filename};
+use crate::model::{
+    CaptureJob, CaptureState, StartCaptureRequest, normalize_video_bitrate, now_seconds,
+    safe_filename,
+};
 use crate::process::{
-    SIGKILL, SIGTERM, SpawnedProcess, escalate_process_group, kill_process_group, spawn_process,
+    SIGKILL, SIGTERM, SpawnedProcess, escalate_process_group, kill_process_group, spawn_pipeline,
+    spawn_process,
 };
 use crate::tools::{
-    Tools, detect_capture_source, ffmpeg_direct_record_command, streamlink_record_command,
+    Tools, detect_capture_source, ffmpeg_direct_record_command, ffmpeg_encode_stdin_command,
+    streamlink_record_command, video_encode_args,
 };
+
+enum CaptureLaunch {
+    Single(Vec<String>),
+    Pipeline {
+        producer: Vec<String>,
+        consumer: Vec<String>,
+    },
+}
 
 const HEALTH_TIMEOUT_BASE: u64 = 120;
 const HEALTH_TIMEOUT_PER_GB: u64 = 60;
@@ -221,6 +234,7 @@ impl CaptureManager {
             ));
         }
         request.filename = safe_filename(&request.filename, "stream");
+        request.video_bitrate_kbps = normalize_video_bitrate(request.video_bitrate_kbps);
 
         let job = CaptureJob::new(self.next_job_id(), &request, headers);
         let job_id = job.id.clone();
@@ -380,21 +394,13 @@ impl CaptureManager {
                 "En-têtes HTTP automatiques appliqués (navigateur, Referer et Origin).",
             );
         }
-        let command = if backend == "Streamlink" {
-            streamlink_record_command(
-                &tools,
-                &job.url,
-                &job.quality,
-                &job.twitch_preference,
-                &headers,
-                Path::new(&ts_file),
-            )
-        } else {
-            ffmpeg_direct_record_command(&tools, &job.url, &headers, Path::new(&ts_file))
-        };
-        let Some(command) = command else {
-            self.fail_job(&job_id, format!("{backend} introuvable"));
-            return;
+        let launch = match self.capture_launch(&tools, backend, &job, &headers, Path::new(&ts_file))
+        {
+            Ok(launch) => launch,
+            Err(message) => {
+                self.fail_job(&job_id, message);
+                return;
+            }
         };
 
         self.update_job(&job_id, |job| {
@@ -402,10 +408,13 @@ impl CaptureManager {
             job.recording_start = Some(now_seconds());
             job.state = CaptureState::Recording;
         });
-        self.log_job(&job_id, format!("Commande {backend} :"));
-        self.log_job(&job_id, redact_command(&command));
+        self.log_job(
+            &job_id,
+            format!("Débit vidéo cible : {} kb/s", job.video_bitrate_kbps),
+        );
+        self.log_capture_launch(&job_id, backend, &launch);
 
-        let mut returncode = match self.spawn_and_read(&job_id, &command) {
+        let mut returncode = match self.spawn_launch_and_read(&job_id, &launch) {
             Ok(code) => code,
             Err(error) => {
                 self.fail_job(&job_id, format!("Impossible de lancer {backend} : {error}"));
@@ -472,15 +481,92 @@ impl CaptureManager {
         });
     }
 
-    fn spawn_and_read(self: &Arc<Self>, job_id: &str, command: &[String]) -> Result<i32, String> {
-        let spawned = spawn_process(command).map_err(|error| error.to_string())?;
-        let pid = spawned.child.id();
-        self.update_job(job_id, |job| job.process_pid = Some(pid));
+    fn capture_launch(
+        &self,
+        tools: &Tools,
+        backend: &str,
+        job: &CaptureJob,
+        headers: &[crate::headers::HttpHeader],
+        output: &Path,
+    ) -> Result<CaptureLaunch, String> {
+        if tools.ffmpeg.is_none() {
+            return Err("FFmpeg est nécessaire pour encoder la capture au débit choisi.".into());
+        }
+        if backend == "Streamlink" {
+            let producer = streamlink_record_command(
+                tools,
+                &job.url,
+                &job.quality,
+                &job.twitch_preference,
+                headers,
+            )
+            .ok_or_else(|| "Streamlink introuvable".to_string())?;
+            let consumer = ffmpeg_encode_stdin_command(tools, job.video_bitrate_kbps, output)
+                .ok_or_else(|| "FFmpeg introuvable".to_string())?;
+            Ok(CaptureLaunch::Pipeline { producer, consumer })
+        } else {
+            let command = ffmpeg_direct_record_command(
+                tools,
+                &job.url,
+                headers,
+                output,
+                job.video_bitrate_kbps,
+            )
+            .ok_or_else(|| "FFmpeg introuvable".to_string())?;
+            Ok(CaptureLaunch::Single(command))
+        }
+    }
+
+    fn log_capture_launch(&self, job_id: &str, backend: &str, launch: &CaptureLaunch) {
+        match launch {
+            CaptureLaunch::Single(command) => {
+                self.log_job(job_id, format!("Commande {backend} :"));
+                self.log_job(job_id, redact_command(command));
+            }
+            CaptureLaunch::Pipeline { producer, consumer } => {
+                self.log_job(job_id, format!("Commande {backend} :"));
+                self.log_job(job_id, redact_command(producer));
+                self.log_job(job_id, "Commande FFmpeg :");
+                self.log_job(job_id, redact_command(consumer));
+            }
+        }
+    }
+
+    fn spawn_launch(&self, launch: &CaptureLaunch) -> std::io::Result<SpawnedProcess> {
+        match launch {
+            CaptureLaunch::Single(command) => spawn_process(command),
+            CaptureLaunch::Pipeline { producer, consumer } => spawn_pipeline(producer, consumer),
+        }
+    }
+
+    fn remember_pids(&self, job_id: &str, spawned: &SpawnedProcess) {
+        self.update_job(job_id, |job| {
+            job.process_pid = Some(spawned.leader_pid());
+            job.process_pid_aux = spawned.aux_pid();
+        });
+    }
+
+    fn clear_pids(&self, job_id: &str) {
+        self.update_job(job_id, |job| {
+            job.process_pid = None;
+            job.process_pid_aux = None;
+        });
+    }
+
+    fn spawn_launch_and_read(
+        self: &Arc<Self>,
+        job_id: &str,
+        launch: &CaptureLaunch,
+    ) -> Result<i32, String> {
+        let spawned = self
+            .spawn_launch(launch)
+            .map_err(|error| error.to_string())?;
+        self.remember_pids(job_id, &spawned);
         Ok(self.read_spawned(job_id, spawned))
     }
 
     fn read_spawned(self: &Arc<Self>, job_id: &str, mut spawned: SpawnedProcess) -> i32 {
-        let pid = spawned.child.id();
+        let pid = spawned.leader_pid();
         let output = spawned.output;
 
         for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -511,7 +597,10 @@ impl CaptureManager {
             .wait()
             .map(|status| status.code().unwrap_or(1))
             .unwrap_or(1);
-        self.update_job(job_id, |job| job.process_pid = None);
+        if let Some(producer) = spawned.producer.as_mut() {
+            let _ = producer.wait();
+        }
+        self.clear_pids(job_id);
         let _ = pid;
         code
     }
@@ -549,35 +638,24 @@ impl CaptureManager {
             } else {
                 &job.runtime_headers
             };
-            let command = if previous_backend == "Streamlink" {
-                streamlink_record_command(
-                    &tools,
-                    &job.url,
-                    &job.quality,
-                    &job.twitch_preference,
-                    headers,
-                    Path::new(&segment),
-                )
-            } else {
-                ffmpeg_direct_record_command(&tools, &job.url, headers, Path::new(&segment))
-            };
-            let Some(command) = command else {
+            let Ok(launch) =
+                self.capture_launch(&tools, previous_backend, &job, headers, Path::new(&segment))
+            else {
                 self.sleep_until_cancel(job_id, RECONNECT_RETRY);
                 continue;
             };
 
-            let Ok(mut spawned) = spawn_process(&command) else {
+            let Ok(mut spawned) = self.spawn_launch(&launch) else {
                 self.sleep_until_cancel(job_id, RECONNECT_RETRY);
                 continue;
             };
-            let pid = spawned.child.id();
-            self.update_job(job_id, |job| job.process_pid = Some(pid));
+            self.remember_pids(job_id, &spawned);
             self.sleep_until_cancel(job_id, RECONNECT_GRACE);
             let has_data = Path::new(&segment)
                 .metadata()
                 .map(|metadata| metadata.len() > 0)
                 .unwrap_or(false);
-            let running = spawned.child.try_wait().ok().flatten().is_none();
+            let running = !spawned.try_wait_finished();
             if has_data && running && !self.is_cancelled(job_id) {
                 self.update_job(job_id, |job| {
                     job.current_ts_file = segment.clone();
@@ -594,9 +672,9 @@ impl CaptureManager {
                 return Some((spawned, segment));
             }
 
-            kill_process_group(pid, SIGKILL);
-            let _ = spawned.child.wait();
-            self.update_job(job_id, |job| job.process_pid = None);
+            spawned.kill_all(SIGKILL);
+            let _ = spawned.wait_all();
+            self.clear_pids(job_id);
             let _ = fs::remove_file(&segment);
             self.sleep_until_cancel(job_id, RECONNECT_RETRY);
         }
@@ -642,9 +720,15 @@ impl CaptureManager {
     }
 
     fn stop_worker(self: Arc<Self>, job_id: &str) {
-        let pid = self.find_job(job_id).and_then(|job| job.process_pid);
+        let (pid, aux) = self
+            .find_job(job_id)
+            .map(|job| (job.process_pid, job.process_pid_aux))
+            .unwrap_or((None, None));
         if let Some(pid) = pid {
             escalate_process_group(pid);
+        }
+        if let Some(aux) = aux {
+            escalate_process_group(aux);
         }
         let ts_file = self
             .find_job(job_id)
@@ -791,6 +875,9 @@ impl CaptureManager {
                 job.schedule_cancelled = true;
             });
             if let Some(pid) = job.process_pid {
+                kill_process_group(pid, SIGTERM);
+            }
+            if let Some(pid) = job.process_pid_aux {
                 kill_process_group(pid, SIGTERM);
             }
         }
@@ -1142,33 +1229,37 @@ impl CaptureManager {
             );
             return;
         }
-        let (label, encoders, extra): (&str, &[&str], &[&str]) = match task.profile.as_str() {
-            "h264_aac" => (
-                "H.264 + AAC",
-                &["libx264", "aac"],
-                &[
-                    "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "192k",
-                ],
-            ),
-            "av1_opus" => (
-                "AV1 + Opus",
-                &["libsvtav1", "libopus"],
-                &[
-                    "-c:v",
-                    "libsvtav1",
-                    "-preset",
-                    "10",
-                    "-crf",
-                    "32",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "libopus",
-                    "-b:a",
-                    "160k",
-                ],
-            ),
+        let bitrate = self
+            .find_job(&task.job_id)
+            .map(|job| job.video_bitrate_kbps)
+            .unwrap_or_else(crate::model::default_video_bitrate_kbps);
+        let (label, encoders, extra): (&str, &[&str], Vec<String>) = match task.profile.as_str() {
+            "h264_aac" => {
+                let mut extra = video_encode_args(bitrate, "medium");
+                extra.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
+                ("H.264 + AAC", &["libx264", "aac"], extra)
+            }
+            "av1_opus" => {
+                let bitrate = normalize_video_bitrate(bitrate);
+                (
+                    "AV1 + Opus",
+                    &["libsvtav1", "libopus"],
+                    vec![
+                        "-c:v".into(),
+                        "libsvtav1".into(),
+                        "-preset".into(),
+                        "10".into(),
+                        "-b:v".into(),
+                        format!("{bitrate}k"),
+                        "-pix_fmt".into(),
+                        "yuv420p".into(),
+                        "-c:a".into(),
+                        "libopus".into(),
+                        "-b:a".into(),
+                        "160k".into(),
+                    ],
+                )
+            }
             other => {
                 self.fail_job(
                     &task.job_id,
@@ -1210,7 +1301,7 @@ impl CaptureManager {
             "-map_metadata".into(),
             "0".into(),
         ];
-        command.extend(extra.iter().map(|value| value.to_string()));
+        command.extend(extra);
         if task.format == "mp4" {
             command.extend(["-movflags".into(), "+faststart".into()]);
         }
