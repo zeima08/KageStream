@@ -397,12 +397,35 @@ impl MusicManager {
             self.download_track(job_id, &track_job, &ytdlp);
         }
         let cancelled = self.is_cancelled(job_id);
+        let failed_titles: Vec<String> = self
+            .find_job(job_id)
+            .map(|job| {
+                job.tracks
+                    .iter()
+                    .filter(|track| track.selected && track.state == MusicTrackState::Error)
+                    .map(|track| {
+                        if track.track.title.trim().is_empty() {
+                            format!("piste {}", track.track.index)
+                        } else {
+                            track.track.title.clone()
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         self.update_job(job_id, |job| {
-            job.state = if cancelled {
-                MusicJobState::Cancelled
+            if cancelled {
+                job.state = MusicJobState::Cancelled;
+            } else if !failed_titles.is_empty() {
+                job.state = MusicJobState::Error;
+                job.error = format!(
+                    "{} piste(s) en échec : {}",
+                    failed_titles.len(),
+                    failed_titles.join(", ")
+                );
             } else {
-                MusicJobState::Finished
-            };
+                job.state = MusicJobState::Finished;
+            }
             job.process_pid = None;
         });
     }
@@ -447,10 +470,16 @@ impl MusicManager {
             );
             return;
         }
-        let stem = safe_path_component(
-            &format!("{:02} - {}", track_job.track.index, track_job.track.title),
-            "Piste",
-        );
+        if track_job.track.url.trim().is_empty() {
+            let error = "URL de piste manquante.".to_string();
+            self.update_track(job_id, track_job.track.index, |track| {
+                track.state = MusicTrackState::Error;
+                track.error = error.clone();
+            });
+            self.log_job(job_id, format!("[Musique] Erreur : {error}"));
+            return;
+        }
+        let stem = track_file_stem(&track_job.track);
         let output = destination_dir.join(format!("{stem}.%(ext)s"));
         let mut command = build_track_command(
             &job,
@@ -476,6 +505,28 @@ impl MusicManager {
                     return;
                 }
             };
+        if returncode != 0 && !self.is_cancelled(job_id) {
+            self.log_job(
+                job_id,
+                format!(
+                    "[Musique] Échec de « {} » — nouvelle tentative.",
+                    track_job.track.title
+                ),
+            );
+            captured.clear();
+            returncode =
+                match self.run_track(job_id, track_job.track.index, &command, &mut captured) {
+                    Ok(code) => code,
+                    Err(error) => {
+                        self.update_track(job_id, track_job.track.index, |track| {
+                            track.state = MusicTrackState::Error;
+                            track.error = error.clone();
+                        });
+                        self.log_job(job_id, format!("[Musique] Erreur : {error}"));
+                        return;
+                    }
+                };
+        }
         let cookies_used = job.cookies_browser.is_some() && is_youtube_url(&track_job.track.url);
         if returncode != 0
             && !self.is_cancelled(job_id)
@@ -524,10 +575,35 @@ impl MusicManager {
                 track.state = MusicTrackState::Cancelled;
             });
         } else if returncode == 0 {
-            self.update_track(job_id, track_job.track.index, |track| {
-                track.state = MusicTrackState::Finished;
-                track.progress_percent = 100.0;
-            });
+            let final_path = self
+                .find_job(job_id)
+                .and_then(|job| {
+                    job.tracks
+                        .iter()
+                        .find(|track| track.track.index == track_job.track.index)
+                        .map(|track| track.final_path.clone())
+                })
+                .unwrap_or_default();
+            let written = (!final_path.is_empty() && Path::new(&final_path).is_file())
+                || track_file_written(&destination_dir, &stem);
+            if written {
+                self.update_track(job_id, track_job.track.index, |track| {
+                    track.state = MusicTrackState::Finished;
+                    track.progress_percent = 100.0;
+                    if track.final_path.is_empty()
+                        && let Some(path) = find_track_file(&destination_dir, &stem)
+                    {
+                        track.final_path = path;
+                    }
+                });
+            } else {
+                let error = "yt-dlp s’est terminé sans écrire le fichier de la piste.".to_string();
+                self.update_track(job_id, track_job.track.index, |track| {
+                    track.state = MusicTrackState::Error;
+                    track.error = error.clone();
+                });
+                self.log_job(job_id, format!("[Musique] Erreur : {error}"));
+            }
         } else {
             self.update_track(job_id, track_job.track.index, |track| {
                 track.state = MusicTrackState::Error;
@@ -723,7 +799,6 @@ pub fn build_track_command(
         "--newline".into(),
         "--progress".into(),
         "--no-playlist".into(),
-        "--no-overwrites".into(),
         "--continue".into(),
         "--output".into(),
         output_template.into(),
@@ -797,19 +872,28 @@ pub fn album_from_json(
             );
         }
         let mut tracks = Vec::new();
+        let mut used_indexes = std::collections::HashSet::new();
         for (position, entry) in entries.iter().enumerate() {
-            let index = entry
+            let mut index = entry
                 .get("playlist_index")
                 .and_then(Value::as_u64)
                 .map(|value| value as u32)
+                .filter(|value| *value > 0)
                 .unwrap_or((position + 1) as u32);
+            if !used_indexes.insert(index) {
+                index = (position + 1) as u32;
+                while !used_indexes.insert(index) {
+                    index += 1;
+                }
+            }
+            let id = value_to_string(entry.get("id"));
             tracks.push(MusicTrack {
                 index,
                 title: string_or(entry, "title", &format!("Piste {}", position + 1)),
-                url: first_string(entry, &["webpage_url", "original_url", "url"]),
+                url: track_url(entry, provider, &id),
                 artist: first_string(entry, &["artist", "uploader"]).if_empty_or(&artist),
                 duration: entry.get("duration").and_then(Value::as_f64),
-                id: value_to_string(entry.get("id")),
+                id,
             });
         }
         Ok(MusicAlbum {
@@ -882,6 +966,42 @@ fn string_or(value: &Value, key: &str, fallback: &str) -> String {
     } else {
         text
     }
+}
+
+fn track_url(entry: &Value, provider: &str, id: &str) -> String {
+    let url = first_string(entry, &["webpage_url", "original_url", "url"]);
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return url;
+    }
+    if !id.is_empty() && (provider == "youtube_music" || provider == "youtube") {
+        return format!("https://music.youtube.com/watch?v={id}");
+    }
+    url
+}
+
+fn track_file_stem(track: &MusicTrack) -> String {
+    let base = if track.id.trim().is_empty() {
+        format!("{:02} - {}", track.index, track.title)
+    } else {
+        format!("{:02} - {} [{}]", track.index, track.title, track.id.trim())
+    };
+    safe_path_component(&base, "Piste")
+}
+
+fn find_track_file(directory: &Path, stem: &str) -> Option<String> {
+    let entries = fs::read_dir(directory).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(stem) && entry.path().is_file() {
+            return Some(entry.path().display().to_string());
+        }
+    }
+    None
+}
+
+fn track_file_written(directory: &Path, stem: &str) -> bool {
+    find_track_file(directory, stem).is_some()
 }
 
 fn first_string(value: &Value, keys: &[&str]) -> String {
@@ -987,6 +1107,31 @@ mod tests {
     }
 
     #[test]
+    fn youtube_music_entries_keep_unique_indexes_and_watch_urls() {
+        let data: Value = serde_json::from_str(
+            r#"{
+                "_type": "playlist",
+                "title": "Album",
+                "entries": [
+                    {"playlist_index": 1, "id": "aaa", "title": "Intro", "url": "aaa"},
+                    {"playlist_index": 1, "id": "bbb", "title": "Suite", "webpage_url": "https://www.youtube.com/watch?v=bbb"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let album = album_from_json(
+            "youtube_music",
+            "https://music.youtube.com/playlist?list=x",
+            &data,
+        )
+        .unwrap();
+        assert_eq!(album.tracks[0].url, "https://music.youtube.com/watch?v=aaa");
+        assert_eq!(album.tracks[0].index, 1);
+        assert_eq!(album.tracks[1].index, 2);
+        assert_ne!(album.tracks[0].index, album.tracks[1].index);
+    }
+
+    #[test]
     fn single_track_json_becomes_one_track() {
         let data: Value = serde_json::from_str(
             r#"{
@@ -1069,5 +1214,6 @@ mod tests {
         assert!(joined.contains("--embed-metadata"));
         assert!(joined.contains("--cookies-from-browser firefox"));
         assert!(joined.contains("-- https://music.youtube.com/watch?v=abc"));
+        assert!(!joined.contains("--no-overwrites"));
     }
 }

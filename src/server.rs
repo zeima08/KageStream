@@ -15,7 +15,7 @@ use crate::model::{CaptureState, StartCaptureRequest};
 use crate::music::{AnalyzeMusicRequest, MusicManager, MusicTrackState, StartMusicRequest};
 use crate::playlists::scan_playlists;
 use crate::timecode::{parse_timecode, probe_duration};
-use crate::tools::{Tools, detect_capture_source};
+use crate::tools::{Tools, detect_capture_source, probe_audio_tracks};
 use crate::youtube::{
     AnalyzeYoutubeRequest, StartDownloadRequest, YoutubeManager,
     download_size_bytes as youtube_download_size,
@@ -377,8 +377,12 @@ fn start_capture(request: &Request, manager: &Arc<CaptureManager>) -> Response {
         Ok(body) => body,
         Err(error) => return Response::error(400, format!("Requête invalide : {error}")),
     };
-    match manager.start_capture(body) {
-        Ok(job) => Response::json(201, json!({ "job": job_view(job) })),
+    match manager.start_scheduled_captures(body) {
+        Ok(jobs) => {
+            let views: Vec<Value> = jobs.iter().cloned().map(job_view).collect();
+            let first = views.first().cloned().unwrap_or(Value::Null);
+            Response::json(201, json!({ "job": first, "jobs": views }))
+        }
         Err(error) => Response::error(400, error),
     }
 }
@@ -419,6 +423,19 @@ fn test_source(request: &Request, manager: &Arc<CaptureManager>) -> Response {
         body.twitch_preference.trim()
     };
     let detection = detect_capture_source(&tools, url, quality, preference, &headers);
+    let audio_tracks = detection
+        .backend
+        .map(|backend| {
+            probe_audio_tracks(
+                &tools,
+                url,
+                backend,
+                quality,
+                preference,
+                &detection.headers,
+            )
+        })
+        .unwrap_or_default();
     Response::json(
         200,
         json!({
@@ -426,6 +443,7 @@ fn test_source(request: &Request, manager: &Arc<CaptureManager>) -> Response {
             "backend": detection.backend.unwrap_or(""),
             "details": detection.details,
             "auto_headers": detection.auto_headers,
+            "audio_tracks": audio_tracks,
         }),
     )
 }
@@ -829,6 +847,36 @@ mod tests {
         );
         assert!(response.starts_with("HTTP/1.1 400"));
         assert!(response.contains("error"));
+        manager.shutdown();
+        server.stop();
+    }
+
+    #[test]
+    fn capture_endpoint_accepts_several_schedule_slots() {
+        let manager = CaptureManager::new(crate::tools::Tools::default());
+        let server = start_server(manager.clone(), None, None).unwrap();
+        let folder = std::env::temp_dir();
+        let start = crate::model::now_seconds() + 3_600.0;
+        let body = format!(
+            "{{\"url\":\"https://exemple.test/live\",\"folder\":\"{}\",\"filename\":\"soir\",\"schedule_slots\":[{{\"start\":{},\"end\":{}}},{{\"start\":{},\"end\":{}}}]}}",
+            folder.display(),
+            start,
+            start + 600.0,
+            start + 1_200.0,
+            start + 1_800.0
+        );
+        let response = request(
+            &server,
+            &format!(
+                "POST /api/captures HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                server.port,
+                body.len(),
+                body
+            ),
+        );
+        assert!(response.starts_with("HTTP/1.1 201"), "{response}");
+        assert!(response.contains("créneau 1"));
+        assert!(response.contains("créneau 2"));
         manager.shutdown();
         server.stop();
     }

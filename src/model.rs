@@ -79,8 +79,14 @@ pub struct StartCaptureRequest {
     pub schedule_start: Option<f64>,
     #[serde(default)]
     pub schedule_end: Option<f64>,
+    #[serde(default)]
+    pub schedule_slots: Vec<ScheduleSlot>,
     #[serde(default = "default_video_bitrate_kbps")]
     pub video_bitrate_kbps: u32,
+    #[serde(default)]
+    pub audio_indexes: Vec<u32>,
+    #[serde(default)]
+    pub audio_languages: Vec<String>,
 }
 
 pub const DEFAULT_VIDEO_BITRATE_KBPS: u32 = 12_000;
@@ -114,6 +120,13 @@ fn default_output_format() -> String {
     "ts".into()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduleSlot {
+    pub start: f64,
+    #[serde(default)]
+    pub end: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CaptureJob {
     pub id: String,
@@ -123,6 +136,8 @@ pub struct CaptureJob {
     pub twitch_preference: String,
     pub profile: String,
     pub video_bitrate_kbps: u32,
+    pub audio_indexes: Vec<u32>,
+    pub audio_languages: Vec<String>,
     pub output_format: String,
     pub filename: String,
     pub folder: String,
@@ -174,6 +189,13 @@ impl CaptureJob {
             twitch_preference: request.twitch_preference.clone(),
             profile: request.profile.clone(),
             video_bitrate_kbps: normalize_video_bitrate(request.video_bitrate_kbps),
+            audio_indexes: request.audio_indexes.clone(),
+            audio_languages: request
+                .audio_languages
+                .iter()
+                .map(|language| language.trim().to_string())
+                .filter(|language| !language.is_empty())
+                .collect(),
             output_format: request.output_format.clone(),
             filename: request.filename.trim().to_string(),
             folder: request.folder.clone(),
@@ -250,5 +272,12 @@ mod tests {
         let request: StartCaptureRequest =
             serde_json::from_str(r#"{"url":"https://exemple.test/live","folder":"/tmp"}"#).unwrap();
         assert_eq!(request.video_bitrate_kbps, 12_000);
+        assert!(request.schedule_slots.is_empty());
+        let slotted: StartCaptureRequest = serde_json::from_str(
+            r#"{"url":"https://exemple.test/live","folder":"/tmp","schedule_slots":[{"start":10.0,"end":20.0},{"start":30.0,"end":40.0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(slotted.schedule_slots.len(), 2);
+        assert_eq!(slotted.schedule_slots[1].start, 30.0);
     }
 }

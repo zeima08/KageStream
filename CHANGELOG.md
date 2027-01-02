@@ -6,9 +6,18 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ## [Unreleased]
 
+### Ajouté
+
+- **Programmation multi-créneaux** : la page Capturer permet d’ajouter plusieurs heures de début et de fin sur la même chaîne. Chaque créneau lance une capture programmée distincte, avec un nom de fichier unique.
+- **Choix des pistes audio** : si un flux de capture, une vidéo YouTube ou une source Arte propose plusieurs langues, l’interface liste les pistes et permet d’en garder une ou plusieurs. Streamlink reçoit `--hls-audio-select`, FFmpeg ne mappe que les pistes retenues, et yt-dlp utilise les langues choisies (`--audio-multistreams` et conteneur MKV si plusieurs langues).
+
 ### Modifié
 
 - **Débit vidéo de capture** : l’enregistrement n’utilise plus la copie de flux. La vidéo est encodée en H.264 CBR à **12 000 kb/s** par défaut, avec un choix dans la page Capturer entre **12 000** et **20 000 kb/s**. L’audio et les sous-titres restent copiés. FFmpeg devient nécessaire pour démarrer une capture, y compris via Streamlink. Les conversions après capture reprennent le même débit. Les réglages de capture ne sont pas persistés d’une session à l’autre, comme auparavant.
+
+### Corrigé
+
+- **Téléchargements YouTube Music** : une piste n’est plus considérée comme réussie si yt-dlp n’écrit aucun fichier. Les index de playlist en double sont rendus uniques, une URL de lecture est reconstruite depuis l’identifiant quand elle manque, le nom de fichier inclut cet identifiant, `--no-overwrites` ne fait plus passer une piste déjà présente pour un succès silencieux, une piste en échec est retentée une fois, et l’album passe en erreur si une piste sélectionnée a échoué.
 
 ## [0.11.0] - 2026-12-27
 

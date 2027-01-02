@@ -47,6 +47,10 @@ ApplicationWindow {
     property bool youtubeAnalyzing: false
     property var youtubeAnalysis: null
     property var youtubeSubtitleOptions: root.defaultYoutubeSubtitleOptions()
+    property var youtubeAudioTracks: []
+    property var selectedYoutubeAudioLanguages: []
+    property var captureAudioTracks: []
+    property var selectedCaptureAudioKeys: []
     property string musicError: ""
     property var musicAlbum: null
     property var selectedTrackIndexes: []
@@ -78,6 +82,7 @@ ApplicationWindow {
     property string startupCurrentLabel: ""
     property string startupError: ""
     property var startupMissing: []
+    property var scheduleSlots: []
 
     property var activeJobs: jobs.filter(function(job) { return isActiveState(job.state); })
     property var pendingJobs: jobs.filter(function(job) { return job.state === "pending"; })
@@ -330,13 +335,82 @@ ApplicationWindow {
             "output_format": formatCombo.currentValue,
             "filename": filenameField.text.trim(),
             "folder": folderField.text.trim(),
-            "headers_text": headersArea.text
+            "headers_text": headersArea.text,
+            "audio_indexes": root.selectedCaptureAudioIndexes(),
+            "audio_languages": root.selectedCaptureAudioLanguages()
         };
+    }
+
+    function captureAudioKey(track) {
+        if (track.language && track.language.length > 0) {
+            return "lang:" + track.language;
+        }
+        return "index:" + track.index;
+    }
+
+    function selectedCaptureAudioIndexes() {
+        if (captureAudioTracks.length <= 1 || selectedCaptureAudioKeys.length === 0
+                || selectedCaptureAudioKeys.length === captureAudioTracks.length) {
+            return [];
+        }
+        var indexes = [];
+        for (var index = 0; index < captureAudioTracks.length; index++) {
+            var track = captureAudioTracks[index];
+            if (selectedCaptureAudioKeys.indexOf(captureAudioKey(track)) !== -1) {
+                indexes.push(track.index);
+            }
+        }
+        return indexes;
+    }
+
+    function selectedCaptureAudioLanguages() {
+        if (captureAudioTracks.length <= 1 || selectedCaptureAudioKeys.length === 0
+                || selectedCaptureAudioKeys.length === captureAudioTracks.length) {
+            return [];
+        }
+        var languages = [];
+        for (var index = 0; index < captureAudioTracks.length; index++) {
+            var track = captureAudioTracks[index];
+            if (selectedCaptureAudioKeys.indexOf(captureAudioKey(track)) !== -1
+                    && track.language && track.language.length > 0
+                    && languages.indexOf(track.language) === -1) {
+                languages.push(track.language);
+            }
+        }
+        return languages;
+    }
+
+    function toggleCaptureAudio(key, checked) {
+        var updated = selectedCaptureAudioKeys.slice();
+        if (checked) {
+            if (updated.indexOf(key) === -1) {
+                updated.push(key);
+            }
+        } else {
+            updated = updated.filter(function(value) { return value !== key; });
+        }
+        selectedCaptureAudioKeys = updated;
+    }
+
+    function toggleYoutubeAudio(language, checked) {
+        var updated = selectedYoutubeAudioLanguages.slice();
+        if (checked) {
+            if (updated.indexOf(language) === -1) {
+                updated.push(language);
+            }
+        } else {
+            updated = updated.filter(function(value) { return value !== language; });
+        }
+        selectedYoutubeAudioLanguages = updated;
     }
 
     function startCapture() {
         var payload = buildCapturePayload();
         if (!payload) {
+            return;
+        }
+        if (captureAudioTracks.length > 1 && selectedCaptureAudioKeys.length === 0) {
+            formError = "Sélectionne au moins une piste audio.";
             return;
         }
         request("POST", "/api/captures", payload, function(status, body) {
@@ -375,26 +449,72 @@ ApplicationWindow {
         return candidate;
     }
 
+    function currentScheduleSlot() {
+        var startSeconds = parseTimeOfDay(scheduleStartField.text);
+        var endSeconds = parseTimeOfDay(scheduleEndField.text);
+        if (startSeconds === null || endSeconds === null) {
+            return null;
+        }
+        var now = new Date();
+        var startAt = nextOccurrence(startSeconds, now);
+        var endAt = nextOccurrence(endSeconds, startAt);
+        return {
+            "start": startAt.getTime() / 1000,
+            "end": endAt.getTime() / 1000,
+            "label": scheduleStartField.text.trim() + " → " + scheduleEndField.text.trim()
+        };
+    }
+
+    function addScheduleSlot() {
+        formError = "";
+        var slot = currentScheduleSlot();
+        if (!slot) {
+            formError = "Heures invalides. Utilise HH:MM ou HH:MM:SS.";
+            return;
+        }
+        var updated = scheduleSlots.slice();
+        for (var index = 0; index < updated.length; index++) {
+            if (updated[index].label === slot.label) {
+                formError = "Ce créneau est déjà dans la liste.";
+                return;
+            }
+        }
+        updated.push(slot);
+        scheduleSlots = updated;
+    }
+
+    function removeScheduleSlot(index) {
+        var updated = scheduleSlots.slice();
+        updated.splice(index, 1);
+        scheduleSlots = updated;
+    }
+
     function scheduleCapture() {
         var payload = buildCapturePayload();
         if (!payload) {
             return;
         }
-        var startSeconds = parseTimeOfDay(scheduleStartField.text);
-        var endSeconds = parseTimeOfDay(scheduleEndField.text);
-        if (startSeconds === null || endSeconds === null) {
-            formError = "Heures invalides. Utilise HH:MM ou HH:MM:SS.";
+        if (captureAudioTracks.length > 1 && selectedCaptureAudioKeys.length === 0) {
+            formError = "Sélectionne au moins une piste audio.";
             return;
         }
-        var now = new Date();
-        var startAt = nextOccurrence(startSeconds, now);
-        var endAt = nextOccurrence(endSeconds, startAt);
-        payload.schedule_start = startAt.getTime() / 1000;
-        payload.schedule_end = endAt.getTime() / 1000;
+        var slots = scheduleSlots.slice();
+        if (slots.length === 0) {
+            var slot = currentScheduleSlot();
+            if (!slot) {
+                formError = "Heures invalides. Utilise HH:MM ou HH:MM:SS.";
+                return;
+            }
+            slots.push(slot);
+        }
+        payload.schedule_slots = slots.map(function(item) {
+            return { "start": item.start, "end": item.end };
+        });
         request("POST", "/api/captures", payload, function(status, body) {
             if (status === 201) {
                 urlField.text = "";
                 filenameField.text = "";
+                scheduleSlots = [];
                 root.page = "captures";
                 refreshState();
             } else {
@@ -427,8 +547,17 @@ ApplicationWindow {
                 testResult = "Source détectée : " + body.backend
                              + (body.auto_headers ? " (en-têtes automatiques)" : "")
                              + " — " + body.details;
+                captureAudioTracks = body.audio_tracks || [];
+                selectedCaptureAudioKeys = captureAudioTracks.map(function(track) {
+                    return root.captureAudioKey(track);
+                });
+                if (captureAudioTracks.length > 1) {
+                    testResult += " — " + captureAudioTracks.length + " pistes audio";
+                }
             } else if (status === 200 && body) {
                 testFailed = true;
+                captureAudioTracks = [];
+                selectedCaptureAudioKeys = [];
                 testResult = "Aucune source trouvée — " + body.details;
             } else {
                 testFailed = true;
@@ -485,6 +614,10 @@ ApplicationWindow {
             if (status === 200 && body && body.analysis) {
                 var analysis = body.analysis;
                 youtubeAnalysis = analysis;
+                youtubeAudioTracks = analysis.audio_tracks || [];
+                selectedYoutubeAudioLanguages = youtubeAudioTracks.map(function(track) {
+                    return track.language;
+                });
                 var options = root.defaultYoutubeSubtitleOptions();
                 for (var index = 0; index < analysis.subtitles.length; index++) {
                     var subtitle = analysis.subtitles[index];
@@ -520,6 +653,10 @@ ApplicationWindow {
             youtubeError = "Colle un lien YouTube, Dailymotion ou compatible yt-dlp.";
             return;
         }
+        if (youtubeAudioTracks.length > 1 && selectedYoutubeAudioLanguages.length === 0) {
+            youtubeError = "Sélectionne au moins une piste audio.";
+            return;
+        }
         var cookieBrowser = youtubeCookieCombo.currentValue;
         var payload = {
             "url": url,
@@ -536,7 +673,8 @@ ApplicationWindow {
                 "embed_thumbnail": youtubeEmbedThumbnail.checked,
                 "write_infojson": youtubeWriteInfoJson.checked,
                 "filename": youtubeFilenameField.text.trim(),
-                "cookies_browser": cookieBrowser ? cookieBrowser : null
+                "cookies_browser": cookieBrowser ? cookieBrowser : null,
+                "audio_languages": selectedYoutubeAudioLanguages
             }
         };
         request("POST", "/api/youtube/downloads", payload, function(status, body) {
@@ -648,6 +786,17 @@ ApplicationWindow {
         }
         if (job.state === "error" && job.error) {
             parts.push(job.error);
+        } else if (job.tracks) {
+            var failed = [];
+            for (var index = 0; index < job.tracks.length; index++) {
+                var track = job.tracks[index];
+                if (track.selected && track.state === "error") {
+                    failed.push(track.track && track.track.title ? track.track.title : "piste");
+                }
+            }
+            if (failed.length > 0) {
+                parts.push("échec : " + failed.join(", "));
+            }
         }
         return parts.join(" — ");
     }
@@ -1393,6 +1542,8 @@ ApplicationWindow {
                                         root.testing = false;
                                         root.testFailed = false;
                                         root.testResult = "";
+                                        root.captureAudioTracks = [];
+                                        root.selectedCaptureAudioKeys = [];
                                         if (text.trim().length > 0) {
                                             autoTestTimer.restart();
                                         } else {
@@ -1512,6 +1663,22 @@ ApplicationWindow {
                                     opacity: 0.62
                                     text: "La capture encode la vidéo en H.264 au débit choisi (12 000 kb/s par défaut). L’audio et les sous-titres sont conservés. La préférence de codec ne concerne que Twitch. Les profils de conversion restent appliqués après la capture."
                                 }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: root.captureAudioTracks.length > 1
+                                    wrapMode: Text.Wrap
+                                    text: "Plusieurs langues audio sont disponibles. Coche une piste ou plusieurs."
+                                    opacity: 0.75
+                                }
+                                Repeater {
+                                    model: root.captureAudioTracks.length > 1 ? root.captureAudioTracks : []
+                                    delegate: CheckBox {
+                                        Layout.fillWidth: true
+                                        text: modelData.label
+                                        checked: root.selectedCaptureAudioKeys.indexOf(root.captureAudioKey(modelData)) !== -1
+                                        onToggled: root.toggleCaptureAudio(root.captureAudioKey(modelData), checked)
+                                    }
+                                }
                             }
 
                             Card {
@@ -1564,12 +1731,35 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     wrapMode: Text.Wrap
                                     opacity: 0.65
-                                    text: "La capture démarre à la prochaine occurrence de l’heure de début et s’arrête à l’heure de fin suivante (le lendemain si nécessaire)."
+                                    text: "Ajoute plusieurs créneaux sur la même chaîne, puis programme-les ensemble. Chaque créneau devient une capture séparée. Sans liste, Programmer utilise les heures saisies. La capture démarre à la prochaine occurrence de l’heure de début et s’arrête à l’heure de fin suivante (le lendemain si nécessaire)."
                                 }
-                                Button {
-                                    text: "Programmer"
-                                    enabled: urlField.text.trim().length > 0 && root.tools.ffmpeg !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
-                                    onClicked: root.scheduleCapture()
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Button {
+                                        text: "Ajouter le créneau"
+                                        enabled: urlField.text.trim().length > 0
+                                        onClicked: root.addScheduleSlot()
+                                    }
+                                    Button {
+                                        text: "Programmer"
+                                        enabled: urlField.text.trim().length > 0 && root.tools.ffmpeg !== null && (root.tools.streamlink !== null || root.tools.ffmpeg !== null)
+                                        onClicked: root.scheduleCapture()
+                                    }
+                                }
+                                Repeater {
+                                    model: root.scheduleSlots
+                                    delegate: RowLayout {
+                                        Layout.fillWidth: true
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: (index + 1) + ". " + modelData.label
+                                        }
+                                        Button {
+                                            text: "Retirer"
+                                            onClicked: root.removeScheduleSlot(index)
+                                        }
+                                    }
                                 }
                             }
 
@@ -1730,6 +1920,8 @@ ApplicationWindow {
                                     onTextChanged: {
                                         if (root.youtubeAnalysis !== null) {
                                             root.youtubeAnalysis = null;
+                                            root.youtubeAudioTracks = [];
+                                            root.selectedYoutubeAudioLanguages = [];
                                             root.youtubeSubtitleOptions = root.defaultYoutubeSubtitleOptions();
                                             youtubeSubtitlesCombo.currentIndex = 0;
                                         }
@@ -1777,6 +1969,22 @@ ApplicationWindow {
                                             + " automatique(s) — tags : " + root.youtubeAnalysis.tags_count
                                           : ""
                                     opacity: 0.75
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: root.youtubeAudioTracks.length > 1
+                                    wrapMode: Text.Wrap
+                                    text: "Plusieurs langues audio sont disponibles. Coche une piste ou plusieurs."
+                                    opacity: 0.75
+                                }
+                                Repeater {
+                                    model: root.youtubeAudioTracks.length > 1 ? root.youtubeAudioTracks : []
+                                    delegate: CheckBox {
+                                        Layout.fillWidth: true
+                                        text: modelData.label
+                                        checked: root.selectedYoutubeAudioLanguages.indexOf(modelData.language) !== -1
+                                        onToggled: root.toggleYoutubeAudio(modelData.language, checked)
+                                    }
                                 }
                             }
 

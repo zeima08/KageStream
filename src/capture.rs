@@ -12,8 +12,8 @@ use serde::Serialize;
 
 use crate::headers::parse_headers;
 use crate::model::{
-    CaptureJob, CaptureState, StartCaptureRequest, normalize_video_bitrate, now_seconds,
-    safe_filename,
+    CaptureJob, CaptureState, ScheduleSlot, StartCaptureRequest, normalize_video_bitrate,
+    now_seconds, safe_filename,
 };
 use crate::process::{
     SIGKILL, SIGTERM, SpawnedProcess, escalate_process_group, kill_process_group, spawn_pipeline,
@@ -247,6 +247,28 @@ impl CaptureManager {
             self.prepare_and_start(&job_id);
         }
         Ok(job)
+    }
+
+    pub fn start_scheduled_captures(
+        self: &Arc<Self>,
+        mut request: StartCaptureRequest,
+    ) -> Result<Vec<CaptureJob>, String> {
+        let slots = request.schedule_slots.clone();
+        if slots.is_empty() {
+            return self.start_capture(request).map(|job| vec![job]);
+        }
+        validate_schedule_slots(&slots)?;
+        request.schedule_slots.clear();
+        let base_filename = request.filename.trim().to_string();
+        let mut jobs = Vec::new();
+        for (index, slot) in slots.iter().enumerate() {
+            let mut slot_request = request.clone();
+            slot_request.schedule_start = Some(slot.start);
+            slot_request.schedule_end = slot.end;
+            slot_request.filename = scheduled_filename(&base_filename, index + 1, slots.len());
+            jobs.push(self.start_capture(slot_request)?);
+        }
+        Ok(jobs)
     }
 
     fn schedule_worker(self: Arc<Self>, job_id: String, request: StartCaptureRequest) {
@@ -499,10 +521,17 @@ impl CaptureManager {
                 &job.quality,
                 &job.twitch_preference,
                 headers,
+                &job.audio_languages,
             )
             .ok_or_else(|| "Streamlink introuvable".to_string())?;
-            let consumer = ffmpeg_encode_stdin_command(tools, job.video_bitrate_kbps, output)
-                .ok_or_else(|| "FFmpeg introuvable".to_string())?;
+            let audio_indexes = if job.audio_languages.is_empty() {
+                job.audio_indexes.as_slice()
+            } else {
+                &[]
+            };
+            let consumer =
+                ffmpeg_encode_stdin_command(tools, job.video_bitrate_kbps, output, audio_indexes)
+                    .ok_or_else(|| "FFmpeg introuvable".to_string())?;
             Ok(CaptureLaunch::Pipeline { producer, consumer })
         } else {
             let command = ffmpeg_direct_record_command(
@@ -511,6 +540,7 @@ impl CaptureManager {
                 headers,
                 output,
                 job.video_bitrate_kbps,
+                &job.audio_indexes,
             )
             .ok_or_else(|| "FFmpeg introuvable".to_string())?;
             Ok(CaptureLaunch::Single(command))
@@ -1454,6 +1484,39 @@ fn replace_extension(path: &str, extension: &str) -> String {
         .to_string()
 }
 
+fn validate_schedule_slots(slots: &[ScheduleSlot]) -> Result<(), String> {
+    if slots.is_empty() {
+        return Err("Ajoute au moins un créneau.".into());
+    }
+    for (index, slot) in slots.iter().enumerate() {
+        if !slot.start.is_finite() || slot.start <= 0.0 {
+            return Err(format!("Créneau {} : heure de début invalide.", index + 1));
+        }
+        if let Some(end) = slot.end
+            && (!end.is_finite() || end <= slot.start)
+        {
+            return Err(format!(
+                "Créneau {} : l’heure de fin doit suivre l’heure de début.",
+                index + 1
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn scheduled_filename(base: &str, index: usize, total: usize) -> String {
+    let stem = if base.trim().is_empty() {
+        "stream".to_string()
+    } else {
+        base.trim().to_string()
+    };
+    if total <= 1 {
+        stem
+    } else {
+        format!("{stem} — créneau {index}")
+    }
+}
+
 fn cut_output_path(source: &str) -> String {
     let source_path = Path::new(source);
     let parent = source_path.parent().unwrap_or_else(|| Path::new("."));
@@ -1616,5 +1679,29 @@ mod tests {
     fn cut_output_gets_the_original_extension_and_a_suffix() {
         let output = cut_output_path("/tmp/kagestream-cut-test-video.ts");
         assert!(output.ends_with("kagestream-cut-test-video_coupe.ts"));
+    }
+
+    #[test]
+    fn several_schedule_slots_keep_distinct_filenames() {
+        assert_eq!(scheduled_filename("soir", 1, 1), "soir");
+        assert_eq!(scheduled_filename("soir", 2, 3), "soir — créneau 2");
+        let slots = vec![
+            ScheduleSlot {
+                start: 10.0,
+                end: Some(20.0),
+            },
+            ScheduleSlot {
+                start: 30.0,
+                end: Some(25.0),
+            },
+        ];
+        assert!(validate_schedule_slots(&slots).is_err());
+        assert!(
+            validate_schedule_slots(&[ScheduleSlot {
+                start: 10.0,
+                end: Some(20.0),
+            }])
+            .is_ok()
+        );
     }
 }

@@ -201,7 +201,8 @@ Rust, Clippy et la compilation Windows x86_64/macOS arm64.
 
 - capture Streamlink, IPTV/HLS et FFmpeg direct ;
 - captures parallèles, Stop, reconnexion automatique avec fusion des segments ;
-- programmation horaire (début/fin, passage de minuit) et test de lien ;
+- programmation horaire (début/fin, passage de minuit), plusieurs créneaux sur la même chaîne, et test de lien ;
+- choix d’une ou plusieurs pistes audio lorsque plusieurs langues sont détectées ;
 - test automatique des sources à la saisie et choix réel du moteur
   Streamlink/FFmpeg, avec repli en cas d’échec ;
 - vérification de santé FFmpeg, choix de remux et conversion après capture ;

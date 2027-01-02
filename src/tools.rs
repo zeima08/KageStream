@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use serde::Serialize;
+
 use crate::headers::{
     HttpHeader, effective_headers, effective_headers_with_auto, ffmpeg_http_options,
     streamlink_http_args,
@@ -354,6 +356,9 @@ fn probe_streamlink_source(
     if output.exit_code == 0 && !output.stdout.is_empty() {
         return Ok("flux résolu par Streamlink".into());
     }
+    if streamlink_lists_streams(tools, url, preference, headers) {
+        return Ok("flux listé par Streamlink".into());
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let detail = stderr
         .lines()
@@ -364,12 +369,41 @@ fn probe_streamlink_source(
     Err(detail.chars().take(200).collect())
 }
 
+fn streamlink_lists_streams(
+    tools: &Tools,
+    url: &str,
+    preference: &str,
+    headers: &[HttpHeader],
+) -> bool {
+    let Some(program) = tools.streamlink.as_ref() else {
+        return false;
+    };
+    let mut command = vec![program.display().to_string()];
+    command.extend(streamlink_codec_args(
+        url,
+        preference,
+        &tools.streamlink_version,
+    ));
+    command.extend(streamlink_http_args(url, headers));
+    command.push(url.into());
+    let Ok(output) = run_command_separate(&command, Duration::from_secs(30)) else {
+        return false;
+    };
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.exit_code == 0 && text.contains("Available streams:")
+}
+
 pub fn streamlink_record_command(
     tools: &Tools,
     url: &str,
     quality: &str,
     preference: &str,
     custom_headers: &[HttpHeader],
+    audio_languages: &[String],
 ) -> Option<Vec<String>> {
     let program = tools.streamlink.as_ref()?;
     let mut command = vec![program.display().to_string()];
@@ -379,10 +413,44 @@ pub fn streamlink_record_command(
         &tools.streamlink_version,
     ));
     command.extend(crate::headers::streamlink_http_args(url, custom_headers));
+    command.push("--hls-audio-select".into());
+    command.push(hls_audio_select_value(audio_languages));
     command.push(url.into());
     command.push(quality.into());
     command.push("--stdout".into());
     Some(command)
+}
+
+pub fn hls_audio_select_value(audio_languages: &[String]) -> String {
+    let languages: Vec<String> = audio_languages
+        .iter()
+        .map(|language| language.trim().to_string())
+        .filter(|language| {
+            !language.is_empty()
+                && language
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || character == '-')
+        })
+        .collect();
+    if languages.is_empty() {
+        "*".into()
+    } else {
+        languages.join(",")
+    }
+}
+
+pub fn stream_map_args(audio_indexes: &[u32]) -> Vec<String> {
+    if audio_indexes.is_empty() {
+        return vec!["-map".into(), "0".into()];
+    }
+    let mut args = vec!["-map".into(), "0:v:0?".into()];
+    for index in audio_indexes {
+        args.push("-map".into());
+        args.push(format!("0:a:{index}"));
+    }
+    args.push("-map".into());
+    args.push("0:s?".into());
+    args
 }
 
 pub fn video_encode_args(bitrate_kbps: u32, preset: &str) -> Vec<String> {
@@ -411,6 +479,7 @@ pub fn ffmpeg_encode_stdin_command(
     tools: &Tools,
     bitrate_kbps: u32,
     output: &Path,
+    audio_indexes: &[u32],
 ) -> Option<Vec<String>> {
     let ffmpeg = tools.ffmpeg.as_ref()?;
     let mut command = vec![
@@ -421,9 +490,8 @@ pub fn ffmpeg_encode_stdin_command(
         "warning".into(),
         "-i".into(),
         "pipe:0".into(),
-        "-map".into(),
-        "0".into(),
     ];
+    command.extend(stream_map_args(audio_indexes));
     command.extend(video_encode_args(bitrate_kbps, "veryfast"));
     command.extend([
         "-c:a".into(),
@@ -538,6 +606,7 @@ pub fn ffmpeg_direct_record_command(
     custom_headers: &[HttpHeader],
     output: &Path,
     bitrate_kbps: u32,
+    audio_indexes: &[u32],
 ) -> Option<Vec<String>> {
     let ffmpeg = tools.ffmpeg.as_ref()?;
     let mut command = vec![
@@ -574,9 +643,8 @@ pub fn ffmpeg_direct_record_command(
         url.into(),
         "-extension_picky".into(),
         "0".into(),
-        "-map".into(),
-        "0".into(),
     ]);
+    command.extend(stream_map_args(audio_indexes));
     command.extend(video_encode_args(bitrate_kbps, "veryfast"));
     command.extend([
         "-c:a".into(),
@@ -588,6 +656,303 @@ pub fn ffmpeg_direct_record_command(
         output.display().to_string(),
     ]);
     Some(command)
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct AudioTrack {
+    pub index: u32,
+    pub language: String,
+    pub label: String,
+}
+
+pub fn resolve_streamlink_url(
+    tools: &Tools,
+    url: &str,
+    quality: &str,
+    preference: &str,
+    headers: &[HttpHeader],
+) -> Option<String> {
+    let program = tools.streamlink.as_ref()?;
+    let mut command = vec![program.display().to_string()];
+    command.extend(streamlink_codec_args(
+        url,
+        preference,
+        &tools.streamlink_version,
+    ));
+    command.extend(streamlink_http_args(url, headers));
+    command.push("--stream-url".into());
+    command.push(url.into());
+    command.push(quality.into());
+    let output = run_command_separate(&command, Duration::from_secs(30)).ok()?;
+    if output.timed_out || output.exit_code != 0 {
+        return None;
+    }
+    let stream = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if stream.is_empty() {
+        None
+    } else {
+        Some(stream)
+    }
+}
+
+pub fn probe_audio_tracks(
+    tools: &Tools,
+    url: &str,
+    backend: &str,
+    quality: &str,
+    preference: &str,
+    headers: &[HttpHeader],
+) -> Vec<AudioTrack> {
+    if let Some(tracks) = probe_arte_audio_tracks(url, headers)
+        && tracks.len() > 1
+    {
+        return unique_audio_languages(tracks);
+    }
+    let probe_url = if backend == "Streamlink" {
+        resolve_streamlink_url(tools, url, quality, preference, headers)
+            .unwrap_or_else(|| url.to_string())
+    } else {
+        url.to_string()
+    };
+    let mut tracks = probe_ffprobe_audio(tools.ffprobe.as_deref(), &probe_url, headers);
+    if probe_url.contains(".m3u8") || url.contains(".m3u8") || backend == "Streamlink" {
+        let playlist_tracks = fetch_hls_playlist(&probe_url, headers)
+            .map(|text| audio_tracks_from_hls_playlist(&text))
+            .unwrap_or_default();
+        tracks = merge_audio_tracks(tracks, playlist_tracks);
+        if tracks.len() <= 1
+            && let Some(master) = parent_hls_master(&probe_url)
+            && master != probe_url
+            && let Some(text) = fetch_hls_playlist(&master, headers)
+        {
+            tracks = merge_audio_tracks(tracks, audio_tracks_from_hls_playlist(&text));
+        }
+    }
+    unique_audio_languages(tracks)
+}
+
+fn unique_audio_languages(tracks: Vec<AudioTrack>) -> Vec<AudioTrack> {
+    let mut unique = Vec::new();
+    for track in tracks {
+        let language = track.language.to_ascii_lowercase();
+        if !language.is_empty()
+            && language != "und"
+            && unique.iter().any(|existing: &AudioTrack| {
+                existing.language.eq_ignore_ascii_case(&track.language)
+            })
+        {
+            continue;
+        }
+        unique.push(AudioTrack {
+            index: unique.len() as u32,
+            language: track.language,
+            label: track.label,
+        });
+    }
+    unique
+}
+
+fn arte_program_id(url: &str) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    if !lower.contains("arte.tv/") {
+        return None;
+    }
+    let marker = "/videos/";
+    let start = lower.find(marker)? + marker.len();
+    let id = url[start..]
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if id.is_empty() || id.eq_ignore_ascii_case("live") {
+        None
+    } else {
+        Some(id.to_string())
+    }
+}
+
+fn probe_arte_audio_tracks(url: &str, headers: &[HttpHeader]) -> Option<Vec<AudioTrack>> {
+    let program_id = arte_program_id(url)?;
+    let api = format!("https://api.arte.tv/api/player/v2/config/fr/{program_id}");
+    let body = fetch_hls_playlist(&api, headers)?;
+    let json: serde_json::Value = serde_json::from_str(&body).ok()?;
+    let manifest = json
+        .pointer("/data/attributes/streams/0/url")
+        .and_then(|value| value.as_str())?;
+    let playlist = fetch_hls_playlist(manifest, headers)?;
+    let tracks = audio_tracks_from_hls_playlist(&playlist);
+    if tracks.is_empty() {
+        None
+    } else {
+        Some(tracks)
+    }
+}
+
+fn merge_audio_tracks(primary: Vec<AudioTrack>, extra: Vec<AudioTrack>) -> Vec<AudioTrack> {
+    if extra.len() > primary.len() || primary.is_empty() {
+        extra
+    } else {
+        primary
+    }
+}
+
+fn parent_hls_master(url: &str) -> Option<String> {
+    let (base, _) = url.rsplit_once('/')?;
+    Some(format!("{base}/index.m3u8"))
+}
+
+fn fetch_hls_playlist(url: &str, headers: &[HttpHeader]) -> Option<String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return std::fs::read_to_string(url).ok();
+    }
+    let mut command = Command::new("curl");
+    command.args(["-fsSL", "--max-time", "15", "-A", "Mozilla/5.0"]);
+    for header in headers {
+        command.args(["-H", &format!("{}: {}", header.name, header.value)]);
+    }
+    command.arg(url);
+    let output = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+pub fn audio_tracks_from_hls_playlist(text: &str) -> Vec<AudioTrack> {
+    let mut tracks = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if !line.starts_with("#EXT-X-MEDIA:") || !line.contains("TYPE=AUDIO") {
+            continue;
+        }
+        let language = hls_attribute(line, "LANGUAGE").unwrap_or_default();
+        let name = hls_attribute(line, "NAME").unwrap_or_else(|| {
+            if language.is_empty() {
+                format!("Piste {}", tracks.len() + 1)
+            } else {
+                language.clone()
+            }
+        });
+        let label = if language.is_empty() {
+            name.clone()
+        } else {
+            format!("{name} ({language})")
+        };
+        if tracks
+            .iter()
+            .any(|track: &AudioTrack| track.language == language && track.label == label)
+        {
+            continue;
+        }
+        tracks.push(AudioTrack {
+            index: tracks.len() as u32,
+            language,
+            label,
+        });
+    }
+    tracks
+}
+
+fn hls_attribute(line: &str, key: &str) -> Option<String> {
+    let pattern = format!("{key}=");
+    let start = line.find(&pattern)? + pattern.len();
+    let rest = &line[start..];
+    if let Some(stripped) = rest.strip_prefix('"') {
+        let end = stripped.find('"')?;
+        Some(stripped[..end].to_string())
+    } else {
+        Some(rest.split(',').next().unwrap_or(rest).trim().to_string())
+    }
+}
+
+fn probe_ffprobe_audio(
+    ffprobe: Option<&Path>,
+    url: &str,
+    headers: &[HttpHeader],
+) -> Vec<AudioTrack> {
+    let Some(ffprobe) = ffprobe else {
+        return Vec::new();
+    };
+    let (user_agent, header_block) = ffmpeg_http_options(url, headers);
+    let mut command = Command::new(ffprobe);
+    command.args([
+        "-v",
+        "error",
+        "-extension_picky",
+        "0",
+        "-rw_timeout",
+        "15000000",
+        "-analyzeduration",
+        "5000000",
+        "-probesize",
+        "5000000",
+        "-select_streams",
+        "a",
+        "-show_entries",
+        "stream=index,codec_type:stream_tags=language,title,handler_name",
+        "-of",
+        "json",
+    ]);
+    if let Some(user_agent) = &user_agent {
+        command.args(["-user_agent", user_agent]);
+    }
+    if !header_block.is_empty() {
+        command.args(["-headers", &header_block]);
+    }
+    command.arg(url);
+    let Ok(output) = command
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return Vec::new();
+    };
+    let mut tracks = Vec::new();
+    if let Some(streams) = json.get("streams").and_then(|value| value.as_array()) {
+        for stream in streams {
+            let language = stream
+                .pointer("/tags/language")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let title = stream
+                .pointer("/tags/title")
+                .and_then(|value| value.as_str())
+                .or_else(|| {
+                    stream
+                        .pointer("/tags/handler_name")
+                        .and_then(|value| value.as_str())
+                })
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let label = match (title.is_empty(), language.is_empty()) {
+                (false, false) => format!("{title} ({language})"),
+                (false, true) => title,
+                (true, false) => format!("Audio {language}"),
+                (true, true) => format!("Piste audio {}", tracks.len() + 1),
+            };
+            tracks.push(AudioTrack {
+                index: tracks.len() as u32,
+                language,
+                label,
+            });
+        }
+    }
+    tracks
 }
 
 /// Attend qu'un fichier cesse d'être modifié (utilisé après l'arrêt d'une
@@ -652,6 +1017,7 @@ mod tests {
             &headers,
             Path::new("sortie.ts"),
             12_000,
+            &[],
         )
         .unwrap();
         let joined = command.join(" ");
@@ -676,6 +1042,7 @@ mod tests {
             &[],
             Path::new("sortie.ts"),
             2_080,
+            &[],
         )
         .unwrap()
         .join(" ");
@@ -684,18 +1051,39 @@ mod tests {
         assert!(default_command.contains("-maxrate 12000k"));
         assert!(default_command.contains("nal-hrd=cbr"));
 
-        let high_command = ffmpeg_encode_stdin_command(&tools, 20_000, Path::new("sortie.ts"))
+        let high_command = ffmpeg_encode_stdin_command(&tools, 20_000, Path::new("sortie.ts"), &[])
             .unwrap()
             .join(" ");
         assert!(high_command.contains("-b:v 20000k"));
         assert!(high_command.contains("-i pipe:0"));
 
-        let streamlink =
-            streamlink_record_command(&tools, "https://exemple.test/live", "best", "h264", &[])
-                .unwrap()
-                .join(" ");
+        let streamlink = streamlink_record_command(
+            &tools,
+            "https://exemple.test/live",
+            "best",
+            "h264",
+            &[],
+            &[],
+        )
+        .unwrap()
+        .join(" ");
         assert!(streamlink.contains("--stdout"));
+        assert!(streamlink.contains("--hls-audio-select *"));
         assert!(!streamlink.contains("sortie.ts"));
+
+        let mapped = ffmpeg_direct_record_command(
+            &tools,
+            "https://exemple.test/live",
+            &[],
+            Path::new("sortie.ts"),
+            12_000,
+            &[0, 2],
+        )
+        .unwrap()
+        .join(" ");
+        assert!(mapped.contains("-map 0:a:0"));
+        assert!(mapped.contains("-map 0:a:2"));
+        assert!(!mapped.contains("-map 0 "));
     }
 
     #[test]
@@ -711,11 +1099,32 @@ mod tests {
             "best",
             "h264",
             &[HttpHeader::new("Origin", "https://exemple.test")],
+            &["fr".into(), "de".into()],
         )
         .unwrap();
         let joined = command.join(" ");
         assert!(joined.contains("--http-header Accept=*/*"));
         assert!(joined.contains("--http-header Origin=https://exemple.test"));
+        assert!(joined.contains("--hls-audio-select fr,de"));
+    }
+
+    #[test]
+    fn hls_playlist_lists_distinct_audio_languages() {
+        let tracks = audio_tracks_from_hls_playlist(
+            "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",LANGUAGE=\"fr\",NAME=\"Français\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aac\",LANGUAGE=\"de\",NAME=\"Deutsch\"\n#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO=\"aac\"\nvideo.m3u8\n",
+        );
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].language, "fr");
+        assert_eq!(tracks[1].language, "de");
+        assert_eq!(hls_audio_select_value(&["fr".into(), "de".into()]), "fr,de");
+        assert_eq!(hls_audio_select_value(&[]), "*");
+        assert_eq!(
+            arte_program_id(
+                "https://www.arte.tv/fr/videos/132739-001-A/des-un-tueur-ordinaire-1-3/"
+            ),
+            Some("132739-001-A".into())
+        );
+        assert_eq!(arte_program_id("https://www.arte.tv/fr/direct/"), None);
     }
 
     #[test]

@@ -63,6 +63,7 @@ pub struct YoutubeConfig {
     pub write_infojson: bool,
     pub filename: String,
     pub cookies_browser: Option<String>,
+    pub audio_languages: Vec<String>,
 }
 
 impl Default for YoutubeConfig {
@@ -79,6 +80,7 @@ impl Default for YoutubeConfig {
             write_infojson: true,
             filename: String::new(),
             cookies_browser: None,
+            audio_languages: Vec::new(),
         }
     }
 }
@@ -101,6 +103,12 @@ pub struct YoutubeSubtitleTrack {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct YoutubeAudioTrack {
+    pub language: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct YoutubeAnalysis {
     pub title: String,
     pub uploader: String,
@@ -109,6 +117,7 @@ pub struct YoutubeAnalysis {
     pub manual_subtitles: usize,
     pub automatic_subtitles: usize,
     pub subtitles: Vec<YoutubeSubtitleTrack>,
+    pub audio_tracks: Vec<YoutubeAudioTrack>,
     pub tags_count: usize,
     pub duration: Option<f64>,
 }
@@ -788,6 +797,7 @@ pub fn analysis_from_json(data: &Value) -> Result<YoutubeAnalysis, String> {
         manual_subtitles,
         automatic_subtitles,
         subtitles,
+        audio_tracks: audio_tracks_from_formats(data),
         tags_count: data
             .get("tags")
             .and_then(Value::as_array)
@@ -806,12 +816,13 @@ pub fn build_ytdlp_command(
 ) -> Option<Vec<String>> {
     let ytdlp = tools.ytdlp.as_ref()?;
     let resolution = config.resolution.as_str();
-    let container = config.container.as_str();
-    let format_selector = if resolution == "best" {
-        "bestvideo*+bestaudio/best".to_string()
+    let languages = sanitized_audio_languages(&config.audio_languages);
+    let container = if languages.len() > 1 {
+        "mkv"
     } else {
-        format!("bestvideo*[height<={resolution}]+bestaudio/best[height<={resolution}]/best")
+        config.container.as_str()
     };
+    let format_selector = youtube_format_selector(resolution, &languages);
     let is_playlist = config.source_mode == "youtube_playlist";
     let mut command = vec![
         ytdlp.display().to_string(),
@@ -831,6 +842,11 @@ pub fn build_ytdlp_command(
         "180".into(),
         "--format".into(),
         format_selector,
+    ];
+    if languages.len() > 1 {
+        command.push("--audio-multistreams".into());
+    }
+    command.extend([
         "--merge-output-format".into(),
         container.into(),
         "--remux-video".into(),
@@ -841,7 +857,7 @@ pub fn build_ytdlp_command(
         format!("before_dl:{TARGET_MARKER}%(filename)s"),
         "--print".into(),
         format!("after_move:{FINAL_MARKER}%(filepath)s"),
-    ];
+    ]);
     if let Some(browser) = cookies_browser
         && is_youtube_url(url)
     {
@@ -901,6 +917,104 @@ pub fn build_ytdlp_command(
     }
     command.extend(["--".into(), url.into()]);
     Some(command)
+}
+
+fn sanitized_audio_languages(languages: &[String]) -> Vec<String> {
+    let mut cleaned = Vec::new();
+    for language in languages {
+        let value = language.trim();
+        if value.is_empty()
+            || !value
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-')
+        {
+            continue;
+        }
+        if !cleaned.iter().any(|existing| existing == value) {
+            cleaned.push(value.to_string());
+        }
+    }
+    cleaned
+}
+
+fn youtube_format_selector(resolution: &str, languages: &[String]) -> String {
+    let video = if resolution == "best" {
+        "bestvideo*".to_string()
+    } else {
+        format!("bestvideo*[height<={resolution}]")
+    };
+    let fallback = if resolution == "best" {
+        "bestvideo*+bestaudio/best".to_string()
+    } else {
+        format!("bestvideo*[height<={resolution}]+bestaudio/best[height<={resolution}]/best")
+    };
+    if languages.is_empty() {
+        return fallback;
+    }
+    let audio = languages
+        .iter()
+        .map(|language| format!("bestaudio[language^={language}]"))
+        .collect::<Vec<_>>()
+        .join("+");
+    format!("{video}+{audio}/{fallback}")
+}
+
+fn audio_tracks_from_formats(data: &Value) -> Vec<YoutubeAudioTrack> {
+    let mut tracks = Vec::new();
+    let Some(formats) = data.get("formats").and_then(Value::as_array) else {
+        return tracks;
+    };
+    for format in formats {
+        let acodec = format
+            .get("acodec")
+            .and_then(Value::as_str)
+            .unwrap_or("none");
+        let vcodec = format
+            .get("vcodec")
+            .and_then(Value::as_str)
+            .unwrap_or("none");
+        if acodec == "none" || vcodec != "none" {
+            continue;
+        }
+        let language = format
+            .get("language")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if language.is_empty() {
+            continue;
+        }
+        if tracks
+            .iter()
+            .any(|track: &YoutubeAudioTrack| track.language == language)
+        {
+            continue;
+        }
+        let note = format
+            .get("format_note")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let label = if note.is_empty() {
+            language.clone()
+        } else {
+            format!("{note} ({language})")
+        };
+        tracks.push(YoutubeAudioTrack { language, label });
+    }
+    tracks.sort_by_key(|track| {
+        let lower = track.language.to_ascii_lowercase();
+        let rank = if lower == "fr" || lower.starts_with("fr-") {
+            0
+        } else if lower == "en" || lower.starts_with("en-") {
+            1
+        } else {
+            2
+        };
+        (rank, lower)
+    });
+    tracks
 }
 
 pub fn youtube_output_template(folder: &str, filename: &str, is_playlist: bool) -> String {
@@ -1343,5 +1457,63 @@ mod tests {
         assert_eq!(analysis.subtitles[2].code, "de");
         assert!(analysis.subtitles[2].automatic);
         assert!(!analysis.subtitles[0].automatic);
+        assert!(analysis.audio_tracks.is_empty());
+    }
+
+    #[test]
+    fn analysis_lists_distinct_audio_languages() {
+        let data: Value = serde_json::from_str(
+            r#"{
+                "title": "Arte",
+                "formats": [
+                    {"acodec": "mp4a", "vcodec": "none", "language": "de", "format_note": "Deutsch"},
+                    {"acodec": "mp4a", "vcodec": "none", "language": "fr", "format_note": "Français"},
+                    {"acodec": "mp4a", "vcodec": "none", "language": "fr", "format_note": "Français low"},
+                    {"acodec": "none", "vcodec": "avc1", "height": 720}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let analysis = analysis_from_json(&data).unwrap();
+        assert_eq!(analysis.audio_tracks.len(), 2);
+        assert_eq!(analysis.audio_tracks[0].language, "fr");
+        assert_eq!(analysis.audio_tracks[1].language, "de");
+    }
+
+    #[test]
+    fn command_selects_one_or_several_audio_languages() {
+        let one = YoutubeConfig {
+            audio_languages: vec!["fr".into()],
+            ..YoutubeConfig::default()
+        };
+        let one_command = build_ytdlp_command(
+            "https://www.youtube.com/watch?v=test",
+            "/tmp/out",
+            &one,
+            &test_tools(),
+            None,
+        )
+        .unwrap()
+        .join(" ");
+        assert!(one_command.contains("bestaudio[language^=fr]"));
+        assert!(!one_command.contains("--audio-multistreams"));
+
+        let several = YoutubeConfig {
+            container: "mp4".into(),
+            audio_languages: vec!["fr".into(), "de".into()],
+            ..YoutubeConfig::default()
+        };
+        let several_command = build_ytdlp_command(
+            "https://www.arte.tv/fr/videos/test",
+            "/tmp/out",
+            &several,
+            &test_tools(),
+            None,
+        )
+        .unwrap()
+        .join(" ");
+        assert!(several_command.contains("--audio-multistreams"));
+        assert!(several_command.contains("bestaudio[language^=fr]+bestaudio[language^=de]"));
+        assert!(several_command.contains("--merge-output-format mkv"));
     }
 }

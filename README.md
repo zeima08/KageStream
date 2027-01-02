@@ -40,7 +40,7 @@ tar -xzf KageStream-Rust-Qt-0.11.0-x86_64-portable.tar.gz
 - capture Streamlink, IPTV/HLS, DASH, MPEG-TS et FFmpeg direct, avec débit vidéo 12 000 ou 20 000 kb/s ;
 - captures parallèles, arrêt individuel, reconnexion automatique et fusion des
   segments ;
-- programmation horaire des enregistrements ;
+- programmation horaire des enregistrements, avec plusieurs créneaux sur la même chaîne ;
 - test automatique des sources à la saisie : Streamlink, puis FFmpeg direct ;
 - en-têtes HTTP personnalisés et profil navigateur de secours automatique
   (User-Agent, Referer, Origin) ;
@@ -49,6 +49,8 @@ tar -xzf KageStream-Rust-Qt-0.11.0-x86_64-portable.tar.gz
 - découpe rapide d’un enregistrement ;
 - téléchargements YouTube/Dailymotion avec yt-dlp : qualités, sous-titres,
   métadonnées, miniatures, cookies navigateur et reprise des téléchargements ;
+- choix d’une ou plusieurs pistes audio quand YouTube, Arte ou le flux de
+  capture propose plusieurs langues ;
 - téléchargements musicaux YouTube Music, SoundCloud et Bandcamp ;
 - listes locales M3U/M3U8/XSPF ;
 - détection et installation de FFmpeg/FFprobe, Streamlink, yt-dlp, Deno et
